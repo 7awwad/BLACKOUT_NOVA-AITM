@@ -1,0 +1,504 @@
+'use client';
+import { use, useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import QRCode from 'qrcode';
+import { api, ClientError, formatClock, hostedEvents, useCountdown, usePoll, useToasts } from '@/lib/client.ts';
+import type { hostView } from '@/lib/rules/mission.ts';
+import type { Riddle, StageKind } from '@/lib/rules/types.ts';
+import Toasts from '@/components/Toasts.tsx';
+import Leaderboard from '@/components/Leaderboard.tsx';
+import '../../desk.css';
+import '../../game.css';
+
+type HostMission = ReturnType<typeof hostView>;
+type Tab = 'run' | 'teams' | 'riddles' | 'cards' | 'log';
+const GAME_NAMES: Record<StageKind, string> = { riddles: 'Riddle & logic', sea: 'Sea Battle', rocket: 'Rocket Shootout' };
+const AWARDS: Record<number, string> = { 1: 'Reveal + Jam', 2: 'Jam + Shield', 3: 'Shield' };
+
+export default function DeskPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const [key, setKey] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    const fromHash = new URLSearchParams(location.hash.slice(1)).get('key');
+    const saved = hostedEvents.get(id);
+    if (fromHash) {
+      hostedEvents.save({ id, pin: saved?.pin ?? '', name: saved?.name ?? 'Event', key: fromHash, createdAt: saved?.createdAt ?? Date.now() });
+      history.replaceState(null, '', location.pathname);
+      setKey(fromHash);
+    } else setKey(saved?.key ?? null);
+  }, [id]);
+  if (key === undefined) return <main className="center-screen"><p className="dim">Opening the desk…</p></main>;
+  if (!key) return (
+    <main className="center-screen">
+      <div className="join-card">
+        <Link className="wordmark" href="/">BLACKOUT<span className="bulb" /></Link>
+        <h1 className="join-title">This desk is private</h1>
+        <p className="dim">Only the organiser’s device or the private desk link can open this event’s controls. If you’re a player, join with the PIN instead.</p>
+        <Link className="btn wide" href="/play">Join as a player</Link>
+      </div>
+    </main>
+  );
+  return <Desk id={id} hostKey={key} />;
+}
+
+function Desk({ id, hostKey }: { id: string; hostKey: string }) {
+  const { toasts, push, dismiss } = useToasts();
+  const [m, setM] = useState<HostMission | null>(null);
+  const [denied, setDenied] = useState('');
+  const [offline, setOffline] = useState(false);
+  const [tab, setTab] = useState<Tab>('run');
+  const [busy, setBusy] = useState(false);
+  const [origin, setOrigin] = useState('');
+  useEffect(() => setOrigin(location.origin), []);
+  const headers = useMemo(() => ({ 'x-host-key': hostKey }), [hostKey]);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api<{ mission: HostMission }>('/api/events/' + id, { headers });
+      setM(r.mission); setOffline(false);
+      const saved = hostedEvents.get(id);
+      if (saved && (saved.pin !== r.mission.pin || saved.name !== r.mission.name)) hostedEvents.save({ ...saved, pin: r.mission.pin, name: (r.mission.practice ? 'Practice: ' : '') + r.mission.name });
+    } catch (e) {
+      if (e instanceof ClientError && (e.status === 403 || e.status === 404)) setDenied(e.message); else setOffline(true);
+    }
+  }, [id, headers]);
+  useEffect(() => { load(); }, [load]);
+  usePoll(load, 1500, !denied);
+
+  const act = useCallback(async (action: string, body: object = {}) => {
+    setBusy(true);
+    try {
+      const r = await api<{ mission: HostMission; message?: string }>('/api/events/' + id, { body: { action, ...body }, headers });
+      setM(r.mission); if (r.message) push(r.message, 'ok'); return true;
+    } catch (e) { push((e as Error).message, 'error'); return false; } finally { setBusy(false); }
+  }, [id, headers, push]);
+
+  const running = !!m && m.phase !== 'lobby' && m.phase !== 'ended' && !m.pausedAt;
+  const left = useCountdown(m?.left, m?.serverNow, running);
+
+  if (denied) return <main className="center-screen"><div className="join-card"><h1 className="join-title">Can’t open this desk</h1><p className="callout alarm">{denied}</p><Link className="btn" href="/host">Back to your events</Link></div></main>;
+  if (!m) return <main className="center-screen"><p className="dim">Connecting to mission control…</p></main>;
+
+  const joinUrl = `${origin}/play?pin=${m.pin}`;
+  const deskLink = `${origin}/host/${id}#key=${hostKey}`;
+  const copy = async (text: string, what: string) => { try { await navigator.clipboard.writeText(text); push(`${what} copied.`, 'ok'); } catch { push('Copy failed. Select the text and copy it by hand.', 'error'); } };
+
+  return (
+    <div className={`desk phase-${m.phase}`}>
+      <header className="desk-bar no-print">
+        <div className="wrap desk-bar-inner">
+          <Link className={`wordmark ${m.phase === 'hunt' ? 'out' : ''}`} href="/host">BLACKOUT<span className="bulb" /></Link>
+          <div className="desk-title"><b>{m.name}</b>{m.practice && <span className="tag sodium">Practice</span>}</div>
+          <button type="button" className="pin-chip" onClick={() => copy(joinUrl, 'Join link')} title="Copy the player join link">PIN <b className="num">{m.pin}</b></button>
+          <div className="clock-box">
+            <span className={`clock ${m.pausedAt ? 'paused' : left <= 60 && running ? 'low' : ''}`}>{formatClock(left)}</span>
+            {m.phase !== 'lobby' && m.phase !== 'ended' && (
+              <div className="row" style={{ gap: 6 }}>
+                <button className="btn ghost small" disabled={busy} onClick={() => act(m.pausedAt ? 'resume' : 'pause')}>{m.pausedAt ? 'Resume' : 'Pause'}</button>
+                <button className="btn ghost small" disabled={busy} onClick={() => act('extend', { minutes: 5 })} title="Add five minutes">+5 min</button>
+              </div>
+            )}
+          </div>
+        </div>
+        <nav className="wrap tabs" aria-label="Desk sections">
+          {(['run', 'teams', 'riddles', 'cards', 'log'] as Tab[]).map((t) => (
+            <button key={t} className={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
+              {{ run: 'Run the round', teams: `Teams (${m.teams.length})`, riddles: 'Riddles', cards: 'QR cards', log: 'Activity' }[t]}
+            </button>
+          ))}
+        </nav>
+        {offline && <p className="offline">Reconnecting to mission control…</p>}
+      </header>
+
+      <main className="wrap desk-main">
+        {tab === 'run' && <Run m={m} act={act} busy={busy} joinUrl={joinUrl} origin={origin} />}
+        {tab === 'teams' && <Teams m={m} act={act} busy={busy} />}
+        {tab === 'riddles' && <RiddleEditor m={m} act={act} busy={busy} />}
+        {tab === 'cards' && <Cards m={m} origin={origin} />}
+        {tab === 'log' && (
+          <section className="panel">
+            <h2 className="h-small">Activity</h2>
+            <ol className="log">{m.log.map((l, i) => <li key={i}><time className="num">{new Date(l.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time><span>{l.text}</span></li>)}</ol>
+          </section>
+        )}
+        <section className="panel desk-links no-print">
+          <h2 className="h-small">Links</h2>
+          <div className="link-row"><span><b>Players</b><span className="dim small">{joinUrl}</span></span><button className="btn ghost small" onClick={() => copy(joinUrl, 'Join link')}>Copy</button></div>
+          <div className="link-row"><span><b>Big screen</b><span className="dim small">{origin}/screen/{m.pin}</span></span><a className="btn ghost small" href={`/screen/${m.pin}`} target="_blank" rel="noreferrer">Open</a></div>
+          <div className="link-row"><span><b>This desk, on another device</b><span className="dim small">Keep this private. Anyone with it can run your event.</span></span><button className="btn ghost small" onClick={() => copy(deskLink, 'Private desk link')}>Copy</button></div>
+        </section>
+      </main>
+      <Toasts toasts={toasts} dismiss={dismiss} />
+    </div>
+  );
+}
+
+type ActFn = (action: string, body?: object) => Promise<boolean>;
+
+function Run({ m, act, busy, joinUrl, origin }: { m: HostMission; act: ActFn; busy: boolean; joinUrl: string; origin: string }) {
+  const [confirmBlackout, setConfirmBlackout] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const winner = m.teams.find((t) => t.id === m.winner);
+
+  return (
+    <div className="run-grid">
+      <div className="stack">
+        {m.phase === 'lobby' && <Lobby m={m} act={act} busy={busy} joinUrl={joinUrl} origin={origin} />}
+        {m.phase === 'games' && <>
+          {m.stage ? <LiveStage m={m} act={act} busy={busy} /> : null}
+          <NextGame m={m} act={act} busy={busy} />
+          <section className="panel blackout-panel">
+            <div>
+              <h2>Cut the power</h2>
+              <p className="dim">BLACKOUT stops every game on every screen, hands out abilities from the leaderboard, and opens the QR hunt. It can’t be undone.</p>
+            </div>
+            <button className="btn alarm big" disabled={busy || !!m.pausedAt} onClick={() => setConfirmBlackout(true)}>Trigger BLACKOUT</button>
+          </section>
+        </>}
+        {(m.phase === 'hunt' || m.phase === 'ended') && <HuntDesk m={m} act={act} busy={busy} />}
+        {m.phase === 'ended' && (
+          <section className="panel finale">
+            <p className="small dim">{winner ? 'First correct call' : 'Round over'}</p>
+            <p className="display finale-name">{winner?.name ?? 'Ended'}</p>
+          </section>
+        )}
+        {m.phase !== 'ended' && m.phase !== 'lobby' && <button className="linkish small end-link" onClick={() => setConfirmEnd(true)}>End the round without a winner</button>}
+      </div>
+      <aside className="stack desk-side">
+        <section className="panel">
+          <div className="spread"><h2 className="h-small">Leaderboard</h2><span className="tiny dim">Adjust points</span></div>
+          <Leaderboard rows={m.leaderboard} extra={(r) => (
+            <span className="adjust">
+              <button aria-label={`Remove a point from ${r.name}`} disabled={busy} onClick={() => act('points', { teamId: r.id, delta: -1 })}>−</button>
+              <button aria-label={`Add a point to ${r.name}`} disabled={busy} onClick={() => act('points', { teamId: r.id, delta: 1 })}>+</button>
+            </span>
+          )} />
+          {m.phase === 'games' && <p className="tiny dim">At BLACKOUT: 1st gets Reveal + Jam, 2nd Jam + Shield, 3rd Shield. Teams on 0 points get nothing.</p>}
+        </section>
+        <section className="panel">
+          <h2 className="h-small">Latest</h2>
+          <ol className="log short">{m.log.slice(0, 8).map((l, i) => <li key={i}><time className="num">{new Date(l.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time><span>{l.text}</span></li>)}</ol>
+        </section>
+      </aside>
+
+      {confirmBlackout && (
+        <div className="scrim" onClick={() => setConfirmBlackout(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="boConfirm">
+            <h2 id="boConfirm">Trigger BLACKOUT?</h2>
+            <p className="dim">{m.stage ? `${GAME_NAMES[m.stage.kind]} will stop mid-game. ` : ''}Every team moves to the QR hunt. Abilities go out like this:</p>
+            <ul className="award-preview">
+              {m.leaderboard.filter((r) => r.points > 0 && AWARDS[r.rank]).map((r) => <li key={r.id}><b>{r.name}</b><span className="dim">#{r.rank}, {AWARDS[r.rank]}</span></li>)}
+              {!m.leaderboard.some((r) => r.points > 0 && AWARDS[r.rank]) && <li className="dim">No team has points, so nobody gets abilities.</li>}
+            </ul>
+            <p className="small dim">Make sure the three QR cards are hidden before you press it.</p>
+            <div className="row">
+              <button className="btn alarm" disabled={busy} onClick={async () => { if (await act('blackout')) setConfirmBlackout(false); }}>Cut the power</button>
+              <button className="btn ghost" onClick={() => setConfirmBlackout(false)}>Not yet</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmEnd && (
+        <div className="scrim" onClick={() => setConfirmEnd(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="endConfirm">
+            <h2 id="endConfirm">End the round?</h2>
+            <p className="dim">Every screen stops and shows the final leaderboard. No team is named the winner. This can’t be undone.</p>
+            <div className="row">
+              <button className="btn alarm" disabled={busy} onClick={async () => { if (await act('end')) setConfirmEnd(false); }}>End the round</button>
+              <button className="btn ghost" onClick={() => setConfirmEnd(false)}>Keep playing</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function JoinQr({ url }: { url: string }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => { if (url.startsWith('http')) QRCode.toDataURL(url, { width: 360, margin: 1, color: { dark: '#0d141c', light: '#ece6d6' } }).then(setSrc).catch(() => setSrc('')); }, [url]);
+  return src ? <img className="join-qr" src={src} alt={`QR code to join: ${url}`} /> : <div className="join-qr" />;
+}
+
+function Lobby({ m, act, busy, joinUrl, origin }: { m: HostMission; act: ActFn; busy: boolean; joinUrl: string; origin: string }) {
+  return (
+    <section className="panel lobby">
+      <div className="lobby-join">
+        <div className="stack">
+          <h2>Players join here</h2>
+          <p className="lede">Go to <b className="paper">{origin.replace(/^https?:\/\//, '')}/play</b> and enter</p>
+          <p className="display big-pin num">{m.pin.slice(0, 3)} {m.pin.slice(3)}</p>
+          <p className="small dim">Or scan the code. Put this on the projector with the big-screen link below.</p>
+        </div>
+        <JoinQr url={joinUrl} />
+      </div>
+      <div className="spread">
+        <h3>{m.teams.length === 0 ? 'Waiting for teams…' : `${m.teams.length} team${m.teams.length > 1 ? 's' : ''} in`}</h3>
+        <button className="btn big" disabled={busy || m.teams.length < 2} onClick={() => act('start')}>Start the round</button>
+      </div>
+      <ul className="team-pills">{m.teams.map((t) => <li key={t.id}>{t.name}</li>)}</ul>
+      {m.teams.length < 2 && <p className="tiny dim">You need at least two teams to start. The clock starts when you press Start.</p>}
+    </section>
+  );
+}
+
+function autoPairs(m: HostMission, mode: 'rank' | 'shuffle'): string[][] {
+  const ids = mode === 'rank' ? m.leaderboard.map((r) => r.id) : [...m.teams.map((t) => t.id)].sort(() => Math.random() - 0.5);
+  const out: string[][] = [];
+  for (let i = 0; i + 1 < ids.length; i += 2) out.push([ids[i], ids[i + 1]]);
+  return out;
+}
+
+function NextGame({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
+  const [kind, setKind] = useState<StageKind>(m.stage ? (m.stage.kind === 'riddles' ? 'sea' : m.stage.kind === 'sea' ? 'rocket' : 'riddles') : 'riddles');
+  const [pairs, setPairs] = useState<string[][]>(() => autoPairs(m, 'rank'));
+  const teamIds = m.teams.map((t) => t.id).join();
+  useEffect(() => { setPairs(autoPairs(m, 'rank')); }, [teamIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  const name = (id: string) => m.teams.find((t) => t.id === id)?.name ?? '—';
+  const used = new Set(pairs.flat());
+  const benched = m.teams.filter((t) => !used.has(t.id));
+  const setSlot = (row: number, side: number, id: string) => {
+    setPairs((p) => {
+      const next = p.map((x) => [...x]);
+      const prev = next[row][side];
+      // Swapping keeps every team in exactly one slot.
+      for (const pair of next) for (let s = 0; s < 2; s++) if (pair[s] === id) pair[s] = prev;
+      next[row][side] = id;
+      return next;
+    });
+  };
+  const duel = kind !== 'riddles';
+  const valid = !duel || (pairs.length > 0 && pairs.every((p) => p[0] && p[1] && p[0] !== p[1]));
+
+  return (
+    <section className="panel stack next-game">
+      <div className="spread">
+        <h2>{m.stage ? 'Switch to the next game' : 'Choose the first game'}</h2>
+        {m.stages.length > 0 && <span className="tiny dim">{m.stages.length} played: {m.stages.map((s) => GAME_NAMES[s.kind]).reverse().join(', ')}</span>}
+      </div>
+      <div className="game-picker" role="radiogroup" aria-label="Game">
+        {(['riddles', 'sea', 'rocket'] as StageKind[]).map((k) => (
+          <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>
+            <b>{GAME_NAMES[k]}</b>
+            <span className="small dim">{k === 'riddles' ? `All teams at once, ${m.riddles.length} riddles` : k === 'sea' ? 'Pairs of teams, hidden fleets' : 'Pairs of teams, car-football penalties'}</span>
+          </button>
+        ))}
+      </div>
+      {duel && (
+        <div className="stack">
+          <div className="spread">
+            <h3>Who plays whom</h3>
+            <span className="row">
+              <button type="button" className="btn ghost small" onClick={() => setPairs(autoPairs(m, 'rank'))}>Pair by ranking</button>
+              <button type="button" className="btn ghost small" onClick={() => setPairs(autoPairs(m, 'shuffle'))}>Shuffle</button>
+            </span>
+          </div>
+          <ol className="pairs">
+            {pairs.map((p, i) => (
+              <li key={i}>
+                <select className="input" value={p[0]} onChange={(e) => setSlot(i, 0, e.target.value)} aria-label={`Duel ${i + 1}, first team`}>{m.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+                <span className="vs">vs</span>
+                <select className="input" value={p[1]} onChange={(e) => setSlot(i, 1, e.target.value)} aria-label={`Duel ${i + 1}, second team`}>{m.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+                {pairs.length > 1 && <button type="button" className="linkish tiny" onClick={() => setPairs((x) => x.filter((_, n) => n !== i))}>Remove duel</button>}
+              </li>
+            ))}
+          </ol>
+          <div className="row small">
+            {benched.length > 0 && <span className="dim">Sitting out: {benched.map((t) => t.name).join(', ')}</span>}
+            {benched.length >= 2 && <button type="button" className="linkish small" onClick={() => setPairs((x) => [...x, [benched[0].id, benched[1].id]])}>Add a duel for them</button>}
+          </div>
+        </div>
+      )}
+      <button className="btn big" disabled={busy || !valid || !!m.pausedAt} onClick={() => act('stage', { kind, pairs: duel ? pairs : undefined })}>
+        {m.stage ? `End ${GAME_NAMES[m.stage.kind]} and start ${GAME_NAMES[kind]}` : `Start ${GAME_NAMES[kind]} on every screen`}
+      </button>
+      {m.pausedAt && <p className="tiny dim">Resume the round to switch games.</p>}
+    </section>
+  );
+}
+
+function LiveStage({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
+  const s = m.stage!;
+  const name = (id: string) => m.teams.find((t) => t.id === id)?.name ?? '—';
+  return (
+    <section className="panel stack live-stage">
+      <div className="spread">
+        <div><span className="tag signal"><span className="dot live" /> Live on every screen</span><h2>Game {s.number}: {GAME_NAMES[s.kind]}</h2></div>
+        <button className="btn ghost" disabled={busy} onClick={() => act('end-stage')}>Finish this game</button>
+      </div>
+      {s.kind === 'riddles' && (
+        <table className="desk-table">
+          <thead><tr><th>Riddle</th><th>Answer</th><th>Solved by</th></tr></thead>
+          <tbody>{s.riddles!.map((r, i) => {
+            const solvers = s.solves!.filter((x) => x.riddle === i);
+            return <tr key={i}><td>{r.title}</td><td className="dim">{r.answer}</td><td>{solvers.length ? solvers.map((x) => name(x.team)).join(', ') : <span className="dim">Nobody yet</span>}</td></tr>;
+          })}</tbody>
+        </table>
+      )}
+      {s.kind === 'sea' && (
+        <ul className="duels">{s.sea!.map((g) => (
+          <li key={g.id}>
+            <b>{name(g.teams[0])} <span className="dim">vs</span> {name(g.teams[1])}</b>
+            <span className={`tag ${g.winner ? 'signal' : ''}`}>{g.winner ? `${name(g.winner)} won` : g.startedAt ? `${name(g.turn)} to fire, ${g.shots.length} shots so far` : `${Object.keys(g.fleets).length} of 2 fleets locked`}</span>
+          </li>
+        ))}</ul>
+      )}
+      {s.kind === 'rocket' && (
+        <ul className="duels">{s.rocket!.map((g) => (
+          <li key={g.id}>
+            <b>{name(g.teams[0])} <span className="num">{g.goals[g.teams[0]]} – {g.goals[g.teams[1]]}</span> {name(g.teams[1])}</b>
+            <span className={`tag ${g.winner || g.draw ? 'signal' : ''}`}>{g.winner ? `${name(g.winner)} won` : g.draw ? 'Draw' : `Kick ${g.kicks.length + 1}, ${name(g.turn!.attacker)} shooting`}</span>
+          </li>
+        ))}</ul>
+      )}
+      <p className="tiny dim">Points are added as soon as a duel or riddle is won. Finishing the game early leaves unfinished duels without points.</p>
+    </section>
+  );
+}
+
+function HuntDesk({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const team = m.teams.find((t) => t.id === confirm);
+  return (
+    <section className="panel stack">
+      <div className="spread">
+        <h2>{m.phase === 'hunt' ? 'The hunt is on' : 'Hunt results'}</h2>
+        <span className="tag alarm">Number {m.practice ? 'is a practice dummy' : `ends in ${m.phone.slice(-4)}`}</span>
+      </div>
+      <p className="dim small">When a team calls, check your call log. Confirm the first team that called with the right team name. Only teams that verified the number can be confirmed.</p>
+      <div className="table-scroll">
+        <table className="desk-table">
+          <thead><tr><th>Team</th><th>Fragments</th><th>Abilities</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
+          <tbody>{m.leaderboard.map((r) => {
+            const t = m.teams.find((x) => x.id === r.id)!;
+            return (
+              <tr key={t.id} className={m.winner === t.id ? 'win-row' : ''}>
+                <td><b>{t.name}</b><span className="tiny dim block">#{r.rank}, {t.points} pts</span></td>
+                <td><span className="frag-dots">{[0, 1, 2].map((i) => <i key={i} className={i < t.clues.length ? 'on' : ''} />)}</span></td>
+                <td className="ability-cell">
+                  {(['reveal', 'jam', 'shield'] as const).map((k) => (
+                    <span key={k} className="ab">
+                      {k} {t.abilities[k]}
+                      {m.phase === 'hunt' && <><button aria-label={`Take a ${k} from ${t.name}`} disabled={busy || t.abilities[k] < 1} onClick={() => act('grant', { teamId: t.id, kind: k, delta: -1 })}>−</button><button aria-label={`Give a ${k} to ${t.name}`} disabled={busy} onClick={() => act('grant', { teamId: t.id, kind: k, delta: 1 })}>+</button></>}
+                    </span>
+                  ))}
+                  {t.shield && <span className="tag signal tiny">Shield up</span>}
+                </td>
+                <td>{m.winner === t.id ? <span className="tag signal">Winner</span> : t.readyAt ? <span className="tag sodium">Has the number</span> : t.jammedFor > 0 ? <span className="tag alarm">Jammed {t.jammedFor}s</span> : <span className="dim small">Hunting</span>}</td>
+                <td>{m.phase === 'hunt' && <button className="btn small signal" disabled={busy || !t.readyAt || !!m.winner} onClick={() => setConfirm(t.id)}>Confirm call</button>}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
+      {team && (
+        <div className="scrim" onClick={() => setConfirm(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="winConfirm">
+            <h2 id="winConfirm">Confirm {team.name}?</h2>
+            <p className="dim">They become the winner of BLACKOUT, and every screen shows the result. This ends the round.</p>
+            <div className="row">
+              <button className="btn signal" disabled={busy} onClick={async () => { if (await act('winner', { teamId: team.id })) setConfirm(null); }}>Yes, {team.name} called first</button>
+              <button className="btn ghost" onClick={() => setConfirm(null)}>Go back</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Teams({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  return (
+    <section className="panel stack">
+      <h2>Teams</h2>
+      <p className="dim small">A team adds more phones by choosing “My team already joined” and typing its team code. Teams can only be removed before the round starts.</p>
+      {m.teams.length === 0 ? <p className="dim">No teams yet. Share the PIN to get them in.</p> : (
+        <div className="table-scroll">
+          <table className="desk-table">
+            <thead><tr><th>Team</th><th>Team code</th><th>Phones</th><th>Points</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>{m.teams.map((t) => (
+              <tr key={t.id}>
+                <td>{editing?.id === t.id ? (
+                  <form className="row" onSubmit={async (e) => { e.preventDefault(); if (await act('rename', { teamId: t.id, name: editing.name })) setEditing(null); }}>
+                    <input className="input" autoFocus maxLength={24} value={editing.name} onChange={(e) => setEditing({ id: t.id, name: e.target.value })} aria-label="Team name" />
+                    <button className="btn small" disabled={busy}>Save</button>
+                    <button type="button" className="linkish small" onClick={() => setEditing(null)}>Cancel</button>
+                  </form>
+                ) : <b>{t.name}</b>}</td>
+                <td className="display num team-code-cell">{t.rejoin}</td>
+                <td className="num">{t.devices}</td>
+                <td className="num">{t.points}</td>
+                <td className="row" style={{ justifyContent: 'flex-end' }}>
+                  {editing?.id !== t.id && <button className="btn ghost small" onClick={() => setEditing({ id: t.id, name: t.name })}>Rename</button>}
+                  {m.phase === 'lobby' && <button className="btn ghost small" disabled={busy} onClick={() => act('remove', { teamId: t.id })}>Remove</button>}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RiddleEditor({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
+  const [draft, setDraft] = useState<Riddle[]>(() => structuredClone(m.riddles));
+  const locked = m.stage?.kind === 'riddles';
+  const edit = (i: number, k: keyof Riddle, v: string) => setDraft((d) => d.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
+  return (
+    <section className="panel stack">
+      <div className="spread"><h2>Riddles</h2><span className="tiny dim">Used the next time you start Riddle &amp; logic</span></div>
+      {locked && <p className="callout small">A riddle game is running. Finish it before editing.</p>}
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); act('riddles', { riddles: draft }); }}>
+        {draft.map((r, i) => (
+          <fieldset key={i} className="riddle-edit" disabled={locked || busy}>
+            <legend>Riddle {i + 1}</legend>
+            <label className="field"><span>Title</span><input required maxLength={200} value={r.title} onChange={(e) => edit(i, 'title', e.target.value)} /></label>
+            <label className="field"><span>Question</span><textarea required rows={3} maxLength={1000} value={r.question} onChange={(e) => edit(i, 'question', e.target.value)} /></label>
+            <div className="two">
+              <label className="field"><span>Answer <span className="hint">Case, spaces and a leading “a” or “the” are ignored</span></span><input required maxLength={200} value={r.answer} onChange={(e) => edit(i, 'answer', e.target.value)} autoComplete="off" /></label>
+              <label className="field"><span>Hint <span className="hint">Costs the team 1 point</span></span><input required maxLength={200} value={r.hint} onChange={(e) => edit(i, 'hint', e.target.value)} /></label>
+            </div>
+            {draft.length > 1 && <button type="button" className="linkish small" onClick={() => setDraft((d) => d.filter((_, n) => n !== i))}>Remove riddle {i + 1}</button>}
+          </fieldset>
+        ))}
+        <div className="row">
+          {draft.length < 8 && <button type="button" className="btn ghost" disabled={locked} onClick={() => setDraft((d) => [...d, { title: '', question: '', answer: '', hint: '' }])}>Add a riddle</button>}
+          <button className="btn" disabled={locked || busy}>Save riddles</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function Cards({ m, origin }: { m: HostMission; origin: string }) {
+  const [images, setImages] = useState<string[]>([]);
+  useEffect(() => {
+    if (!origin) return;
+    Promise.all(m.qr.map((token) => QRCode.toDataURL(`${origin}/play?pin=${m.pin}&clue=${token}`, { width: 520, margin: 2, errorCorrectionLevel: 'M' }))).then(setImages).catch(() => setImages([]));
+  }, [m.qr, m.pin, origin]);
+  return (
+    <section className="stack">
+      <div className="panel spread no-print">
+        <div>
+          <h2>QR cards</h2>
+          <p className="dim small">Print these three cards and hide them before you trigger BLACKOUT. Teams scan them inside the game. If a camera fails, they type the code under the QR.</p>
+        </div>
+        <button className="btn" onClick={() => window.print()}>Print the cards</button>
+      </div>
+      <div className="qr-cards">
+        {m.qr.map((token, i) => (
+          <article key={token} className="qr-card">
+            <p className="qr-brand">BLACKOUT</p>
+            <p className="qr-frag">{m.fragments[i].name}</p>
+            {images[i] ? <img src={images[i]} alt={`QR card ${m.fragments[i].name}`} /> : <div className="qr-blank" />}
+            <p className="qr-help">Scan inside the BLACKOUT game, or type this code:</p>
+            <p className="qr-token">{token}</p>
+            <p className="qr-event">{m.name}</p>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}

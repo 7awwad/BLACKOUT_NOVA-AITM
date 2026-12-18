@@ -1,0 +1,90 @@
+// Shared shapes for a BLACKOUT mission. Everything here is plain JSON so a
+// mission can be stored as one document and updated with compare-and-set.
+
+export type AbilityKind = 'jam' | 'shield' | 'reveal';
+
+export type Team = {
+  id: string;
+  name: string;
+  rejoin: string;          // short code a second device types to join the same team
+  tokens: string[];        // SHA-256 hashes of device session tokens
+  joinedAt: number;
+  points: number;
+  clues: number[];         // indexes of recovered number fragments
+  revealed: number[];      // fragments obtained with the Reveal ability
+  readyAt: number | null;  // when the team verified the full number
+  abilities: Record<AbilityKind, number>;
+  shield: boolean;         // an active shield absorbs the next Jam
+  jammedUntil: number;     // epoch ms; scanning and decoding are blocked until then
+  lastTry: number;
+  hints: number;
+};
+
+export type Riddle = { title: string; question: string; hint: string; answer: string };
+
+export type SeaShot = { by: string; cell: number; hit: boolean; sunk: boolean; at: number };
+export type SeaDuel = {
+  id: string;
+  teams: [string, string];
+  fleets: Record<string, number[][]>;
+  shots: SeaShot[];
+  turn: string;
+  winner: string | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+};
+
+export type RocketKick = { aim: number; power: number };       // degrees, 0..1
+export type RocketKeep = { pos: number; dive: -1 | 0 | 1 };      // 0..1 along the goal, dive up/down/stay
+export type RocketResult = { kick: RocketKick; keep: RocketKeep; outcome: 'goal' | 'save' | 'post' | 'wide' | 'short' };
+export type RocketTurn = { attacker: string; kick: RocketKick | null; keep: RocketKeep | null; openedAt: number };
+export type RocketDuel = {
+  id: string;
+  teams: [string, string];
+  kicks: (RocketResult & { attacker: string; at: number })[];
+  turn: RocketTurn | null;
+  goals: Record<string, number>;
+  winner: string | null;
+  draw: boolean;
+  finishedAt: number | null;
+};
+
+export type StageKind = 'riddles' | 'sea' | 'rocket';
+export type Stage = {
+  id: string;
+  kind: StageKind;
+  number: number;            // 1, 2, 3… in the order the organiser ran them
+  status: 'live' | 'done';
+  startedAt: number;
+  endedAt: number | null;
+  riddles?: Riddle[];
+  solves?: { team: string; riddle: number; at: number }[];
+  sea?: SeaDuel[];
+  rocket?: RocketDuel[];
+};
+
+export type LogEntry = { at: number; text: string };
+
+export type Mission = {
+  id: string;
+  pin: string;
+  name: string;
+  phone: string;
+  practice: boolean;
+  hostKeyHash: string;
+  createdAt: number;
+  phase: 'lobby' | 'games' | 'hunt' | 'ended';
+  duration: number;          // minutes for the whole round
+  startedAt: number | null;
+  pausedAt: number | null;
+  teams: Team[];
+  stage: Stage | null;
+  stages: Stage[];           // finished stages, newest first
+  riddles: Riddle[];         // the organiser's riddle set, used by riddle stages
+  qr: string[];              // three short tokens printed on the QR cards
+  winner: string | null;
+  log: LogEntry[];
+  awarded: boolean;          // abilities have been handed out at BLACKOUT
+};
+
+export type Result<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string; status?: number };

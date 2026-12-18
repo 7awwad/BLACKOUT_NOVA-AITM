@@ -1,0 +1,30 @@
+.screen { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; padding: 2.2vh 3vw; gap: 2.5vh; font-size: clamp(16px, 1.3vw, 26px); }
+.screen-top { display: flex; align-items: center; gap: 2vw; }
+.screen-top .wordmark { font-size: 2.2em; }
+.screen-event { font-size: 1.15em; color: var(--dim); }
+.screen-join { margin-left: auto; font-size: 1.1em; color: var(--dim); }
+.screen-join b { color: var(--sodium); font: 800 1.35em/1 var(--display); letter-spacing: 0.06em; margin-left: 0.4em; }
+.screen-clock { font-size: 3.4em; }
+.screen-main { display: grid; grid-template-columns: minmax(0, 1fr) 28vw; gap: 3vw; align-items: start; }
+.screen-kicker { font-size: 1.2em; color: var(--dim); }
+.screen-lobby { display: grid; grid-template-columns: 1fr auto; gap: 3vw; align-items: center; }
+.screen-url { font-size: 3.2em; }
+.screen-pin { font-size: 9em; color: var(--sodium); letter-spacing: 0.06em; line-height: 0.95; margin: 0.15em 0; }
+.screen-qr { width: 22vw; border-radius: 16px; }
+.screen-game { display: grid; gap: 2vh; animation: rise 0.4s ease-out; }
+.screen-title { font-size: 6.5em; color: var(--sodium); line-height: 0.9; }
+.alarm-text { color: var(--alarm); text-shadow: 0 0 40px rgb(239 75 63 / 0.45); }
+.screen-duels, .screen-hunt { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.2vh; }
+.screen-duels li, .screen-hunt li { display: flex; align-items: center; gap: 1.2vw; background: var(--panel); border-radius: 12px; padding: 1.4vh 1.4vw; font-size: 1.25em; }
+.screen-duels .tag, .screen-hunt .tags { margin-left: auto; font-size: 0.8em; display: flex; gap: 8px; }
+.screen-hunt li.ready { box-shadow: inset 0 0 0 2px var(--signal); }
+.frag-dots.big i { width: 1.1em; height: 1.1em; }
+.screen-winner { font-size: 9em; color: var(--sodium); line-height: 0.9; animation: pop 0.6s ease-out; }
+.screen-board { display: grid; gap: 1.2vh; }
+.screen-board .board li { padding: 1.2vh 1vw; font-size: 1.15em; }
+.screen-board .board .rank, .screen-board .board .pts { font-size: 1.7em; }
+.screen-feed { display: flex; gap: 3vw; color: var(--dim); font-size: 1em; overflow: hidden; white-space: nowrap; border-top: 1px solid var(--rule); padding-top: 1.4vh; }
+.screen-feed .new { color: var(--paper); animation: rise 0.4s ease-out; }
+.screen .frag-dots i { background: var(--rule); border-radius: 3px; display: inline-block; }
+.screen .frag-dots i.on { background: var(--alarm); }
+.screen .frag-dots { display: inline-flex; gap: 6px; }

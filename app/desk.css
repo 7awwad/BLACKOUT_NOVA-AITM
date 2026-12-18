@@ -1,0 +1,113 @@
+/* Organiser pages */
+.topbar { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+.host-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr); gap: 32px; padding: 12px 0 64px; align-items: start; }
+.host-title { font-size: clamp(2.6rem, 7vw, 4rem); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.h-small { font: 700 1.05rem var(--text); }
+.event-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.event-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r-md); padding: 12px 14px; }
+.event-list a { display: grid; gap: 2px; color: var(--paper); text-decoration: none; }
+.event-list a:hover b { color: var(--sodium); }
+
+.desk-bar { position: sticky; top: 0; z-index: 20; background: rgb(13 20 28 / 0.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--rule); }
+.desk-bar-inner { display: flex; align-items: center; gap: 18px; min-height: 64px; flex-wrap: wrap; padding: 8px 0; }
+.desk-bar .wordmark { font-size: 1.35rem; }
+.desk-title { display: flex; gap: 8px; align-items: center; font-size: 1.05rem; min-width: 0; }
+.desk-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 30vw; }
+.pin-chip { appearance: none; border: 1px solid var(--sodium); background: var(--sodium-glow); color: var(--paper); border-radius: 999px; padding: 6px 14px; cursor: pointer; font-size: 0.9rem; }
+.pin-chip b { font: 800 1.3rem/1 var(--display); letter-spacing: 0.12em; color: var(--sodium); margin-left: 4px; }
+.clock-box { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.tabs { display: flex; gap: 2px; overflow-x: auto; }
+.tabs button { appearance: none; background: none; border: 0; color: var(--dim); padding: 10px 12px 12px; border-bottom: 2px solid transparent; cursor: pointer; font-weight: 600; white-space: nowrap; }
+.tabs button:hover { color: var(--paper); }
+.tabs button.on { color: var(--paper); border-bottom-color: var(--sodium); }
+
+.desk-main { display: grid; gap: 20px; padding: 24px 0 64px; }
+.run-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.desk-side { position: sticky; top: 130px; }
+.adjust { display: inline-flex; gap: 2px; }
+.adjust button, .ab button { appearance: none; width: 24px; height: 24px; border-radius: 4px; border: 1px solid var(--rule); background: var(--night); color: var(--dim); cursor: pointer; line-height: 1; }
+.adjust button:hover:not(:disabled), .ab button:hover:not(:disabled) { color: var(--paper); border-color: var(--dim); }
+.adjust button:disabled, .ab button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.lobby { display: grid; gap: 20px; }
+.lobby-join { display: grid; grid-template-columns: 1fr 220px; gap: 20px; align-items: center; }
+.big-pin { font-size: clamp(4rem, 12vw, 7rem); color: var(--sodium); letter-spacing: 0.08em; line-height: 0.9; }
+.join-qr { width: 100%; aspect-ratio: 1; border-radius: var(--r-md); background: var(--panel-2); }
+.team-pills { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.team-pills li { background: var(--panel-3); padding: 8px 14px; border-radius: 999px; font-weight: 600; animation: pop 0.3s ease-out; }
+
+.game-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.game-picker button { appearance: none; text-align: left; display: grid; gap: 4px; padding: 14px; border-radius: var(--r-md); border: 1px solid var(--rule); background: var(--panel-2); cursor: pointer; }
+.game-picker button b { font: 800 1.45rem/1 var(--display); }
+.game-picker button.on { border-color: var(--sodium); box-shadow: 0 0 0 3px var(--sodium-glow); }
+.pairs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; counter-reset: duel; }
+.pairs li { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 10px; align-items: center; }
+.vs { font: 800 1rem var(--display); color: var(--faint); }
+
+.live-stage { border-color: rgb(87 199 176 / 0.45); }
+.duels { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.duels li { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--panel-2); border-radius: var(--r-sm); padding: 12px 14px; }
+.blackout-panel { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; border-color: rgb(239 75 63 / 0.5); background: linear-gradient(135deg, var(--alarm-glow), transparent 60%), var(--panel); }
+.blackout-panel > div { max-width: 52ch; display: grid; gap: 6px; }
+.award-preview { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.award-preview li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; background: var(--panel-2); border-radius: var(--r-sm); }
+.end-link { justify-self: start; color: var(--dim); }
+
+.table-scroll { overflow-x: auto; }
+.desk-table { width: 100%; border-collapse: collapse; font-size: 0.94rem; }
+.desk-table th { text-align: left; font-size: 0.8rem; font-weight: 600; color: var(--dim); padding: 8px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.desk-table td { padding: 10px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+.desk-table tr:last-child td { border-bottom: 0; }
+.desk-table .win-row td { background: var(--signal-glow); }
+.block { display: block; }
+.frag-dots { display: inline-flex; gap: 4px; }
+.frag-dots i { width: 14px; height: 14px; border-radius: 3px; background: var(--rule); }
+.frag-dots i.on { background: var(--sodium); }
+.ability-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ab { display: inline-flex; align-items: center; gap: 3px; font-size: 0.82rem; background: var(--panel-2); padding: 3px 6px; border-radius: 4px; text-transform: capitalize; }
+.team-code-cell { font-size: 1.3rem; letter-spacing: 0.12em; color: var(--sodium); }
+
+.riddle-edit { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 16px; display: grid; gap: 12px; margin: 0; }
+.riddle-edit legend { font: 800 1.2rem var(--display); padding: 0 6px; }
+
+.log { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; font-size: 0.9rem; }
+.log li { display: grid; grid-template-columns: 5.6rem 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.log.short li { grid-template-columns: 3.4rem 1fr; }
+.log time { color: var(--faint); }
+
+.desk-links { display: grid; gap: 4px; }
+.link-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.link-row > span { display: grid; gap: 2px; min-width: 0; }
+.link-row .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.qr-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.qr-card { background: #f4efe2; color: #0d141c; border-radius: var(--r-md); padding: 22px; display: grid; justify-items: center; gap: 6px; text-align: center; break-inside: avoid; }
+.qr-card img, .qr-blank { width: 100%; max-width: 260px; aspect-ratio: 1; }
+.qr-brand { font: 900 1.5rem/1 var(--display); letter-spacing: 0.14em; }
+.qr-frag { font: 900 3rem/1 var(--display); letter-spacing: 0.08em; color: #b3261c; }
+.qr-help { font-size: 0.85rem; }
+.qr-token { font: 900 2.2rem/1 var(--display); letter-spacing: 0.22em; }
+.qr-event { font-size: 0.75rem; color: #4d5a66; }
+
+@media (max-width: 980px) {
+  .run-grid, .host-grid { grid-template-columns: 1fr; }
+  .desk-side { position: static; }
+  .lobby-join { grid-template-columns: 1fr; }
+  .join-qr { max-width: 220px; }
+  .game-picker { grid-template-columns: 1fr; }
+  .qr-cards { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .two { grid-template-columns: 1fr; }
+  .pairs li { grid-template-columns: 1fr; }
+  .vs { text-align: center; }
+  .clock-box { margin-left: 0; width: 100%; justify-content: space-between; }
+}
+@media print {
+  .desk-bar, .desk-links { display: none !important; }
+  .desk-main { padding: 0; }
+  .qr-cards { grid-template-columns: 1fr; gap: 0; }
+  .qr-card { page-break-after: always; border-radius: 0; min-height: 95vh; align-content: center; }
+  .qr-card img { max-width: 70%; }
+}
