@@ -20,7 +20,7 @@ export function POST(req: Request) {
       const pin = randomPin();
       const mission = createMission({ name, phone: practice ? '9000012345' : phone, duration, practice, pin, hostKeyHash: await sha256(hostKey) });
       if (!(await store().claimPin(pin, mission.id))) continue;
-      await store().save(mission.id, 0, mission);
+      if (!(await store().save(mission.id, 0, mission))) throw new ApiError(503, 'Couldn’t save the event. Try again.');
       return json({ id: mission.id, pin, hostKey }, 201);
     }
     throw new ApiError(503, 'Couldn’t find a free PIN. Try again.');

@@ -17,6 +17,8 @@ export interface Store {
   hit(key: string, windowSeconds: number): Promise<number>;
 }
 
+const READ = `return redis.call('HMGET', KEYS[1], 'v', 'd')`;
+
 const CAS = `
 local cur = redis.call('HGET', KEYS[1], 'v')
 if (cur == false and ARGV[1] == '0') or cur == ARGV[1] then
@@ -32,9 +34,11 @@ class RedisStore implements Store {
     this.r = new Redis({ url, token, automaticDeserialization: false });
   }
   async get(id: string) {
-    const [v, d] = await this.r.hmget(`bo:m:${id}`, 'v', 'd').then((x) => (x ? [x.v, x.d] : [null, null])) as [string | null, string | null];
+    // A script keeps the reply a plain [version, data] array whatever the client's parsing settings.
+    const row = (await this.r.eval(READ, [`bo:m:${id}`], [])) as [string | null, string | null] | null;
+    const [v, d] = Array.isArray(row) ? row : [null, null];
     if (!d) return null;
-    return { mission: JSON.parse(d) as Mission, version: Number(v) };
+    return { mission: (typeof d === 'string' ? JSON.parse(d) : d) as Mission, version: Number(v) };
   }
   async save(id: string, version: number, mission: Mission) {
     const res = await this.r.eval(CAS, [`bo:m:${id}`], [String(version), JSON.stringify(mission), String(version + 1), String(TTL_SECONDS)]);
