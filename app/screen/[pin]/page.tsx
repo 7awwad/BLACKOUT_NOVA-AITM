@@ -2,9 +2,12 @@
 // Projector view: join instructions, the live game, the leaderboard and the hunt.
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { api, ClientError, formatClock, useCountdown, usePoll } from '@/lib/client.ts';
+import { api, ClientError, formatClock, useCountdown, useLiveSync } from '@/lib/client.ts';
 import type { screenView } from '@/lib/rules/mission.ts';
 import Leaderboard from '@/components/Leaderboard.tsx';
+import { Light, reactionState, useServerTime } from '@/components/games/Reaction.tsx';
+import { enableSound, sfx } from '@/lib/sound.ts';
+import type { ReactionView } from '@/lib/rules/reaction.ts';
 import '../../game.css';
 import '../screen.css';
 
@@ -17,26 +20,41 @@ export default function ScreenPage({ params }: { params: Promise<{ pin: string }
   const [qr, setQr] = useState('');
   const [host, setHost] = useState('');
   const [cut, setCut] = useState(false);
+  const [sound, setSound] = useState(false);
   const prevPhase = useRef<string | null>(null);
+  const prev = useRef<{ stage: number | null; goals: number; winner: string | null } | null>(null);
 
   const load = useCallback(async () => {
     try { setS(await api<Screen>('/api/screen/' + pin)); setError(''); }
     catch (e) { if (e instanceof ClientError && e.status === 404) setError(e.message); }
   }, [pin]);
   useEffect(() => { load(); }, [load]);
-  usePoll(load, 2000, !error);
+  useLiveSync(s?.id, load, !error);
   useEffect(() => {
     setHost(location.host);
     QRCode.toDataURL(`${location.origin}/play?pin=${pin}`, { width: 400, margin: 1, color: { dark: '#0d141c', light: '#ece6d6' } }).then(setQr).catch(() => {});
   }, [pin]);
   useEffect(() => {
     if (!s) return;
-    if (prevPhase.current === 'games' && s.phase === 'hunt') { setCut(true); setTimeout(() => setCut(false), 4200); }
+    if (prevPhase.current === 'games' && s.phase === 'hunt') { setCut(true); if (sound) sfx.blackout(); setTimeout(() => setCut(false), 4200); }
     prevPhase.current = s.phase;
   }, [s?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Sound cues for changes the room should hear about.
+  useEffect(() => {
+    if (!s) return;
+    const now = { stage: s.stage?.number ?? null, goals: s.goals, winner: s.winner };
+    const was = prev.current;
+    prev.current = now;
+    if (!was || !sound) return;
+    if (now.stage !== null && now.stage !== was.stage) sfx.chime();
+    if (now.goals > was.goals) sfx.horn();
+    if (now.winner && !was.winner) sfx.winner();
+  }, [s, sound]);
+
   const running = !!s && s.phase !== 'lobby' && s.phase !== 'ended' && !s.paused;
   const left = useCountdown(s?.left, s?.serverNow, running);
+  useEffect(() => { if (sound && running && left > 0 && left <= 60) sfx.tick(left <= 10); }, [left, sound, running]);
 
   if (error) return <main className="center-screen"><p className="display" style={{ fontSize: '3rem' }}>{error}</p></main>;
   if (!s) return <main className="center-screen"><p className="dim">Loading the big screen…</p></main>;
@@ -48,6 +66,7 @@ export default function ScreenPage({ params }: { params: Promise<{ pin: string }
         <span className="screen-event">{s.event.name}</span>
         <span className="screen-join">{host}/play <b>PIN {s.event.pin}</b></span>
         <span className={`clock screen-clock ${s.paused ? 'paused' : left <= 60 && running ? 'low' : ''}`}>{s.paused ? 'PAUSED' : formatClock(left)}</span>
+        <button type="button" className={`sound-toggle ${sound ? 'on' : ''}`} onClick={() => { if (sound) setSound(false); else setSound(enableSound()); }} aria-pressed={sound}>{sound ? 'Sound on' : 'Turn sound on'}</button>
       </header>
 
       <main className="screen-main">
@@ -71,6 +90,7 @@ export default function ScreenPage({ params }: { params: Promise<{ pin: string }
                 {s.duels.length > 0 && (
                   <ul className="screen-duels">{s.duels.map((d, i) => <li key={i}><b>{d.a}</b><span className="dim">vs</span><b>{d.b}</b><span className="tag">{d.status}</span></li>)}</ul>
                 )}
+                {s.reaction && <ScreenReaction view={s.reaction} serverNow={s.serverNow} refresh={load} sound={sound} />}
                 {s.riddles.length > 0 && (
                   <ul className="screen-duels">{s.riddles.map((r, i) => <li key={i}><b>{r.title}</b><span className="tag">{r.solvedBy ? `Solved by ${r.solvedBy}` : 'Unsolved'}</span></li>)}</ul>
                 )}
@@ -95,6 +115,7 @@ export default function ScreenPage({ params }: { params: Promise<{ pin: string }
               <p className="screen-kicker">First correct call</p>
               <p className="display screen-winner">{s.winner}</p>
               <p className="screen-kicker">wins BLACKOUT</p>
+              <p className="screen-kicker">Full results: {host}/results/{s.event.pin}</p>
             </div>
           )}
         </section>
@@ -106,6 +127,43 @@ export default function ScreenPage({ params }: { params: Promise<{ pin: string }
 
       <footer className="screen-feed" aria-live="polite">{s.feed.slice(0, 3).map((f, i) => <span key={f.at + f.text} className={i === 0 ? 'new' : ''}>{f.text}</span>)}</footer>
       {cut && <div className="blackout cut"><div className="blackout-inner"><p className="display bo-word">BLACKOUT</p></div></div>}
+    </div>
+  );
+}
+
+function ScreenReaction({ view, serverNow, refresh, sound }: { view: ReactionView; serverNow: number; refresh: () => Promise<void>; sound: boolean }) {
+  const now = useServerTime(serverNow);
+  const { state, round, countdown } = reactionState(view, now);
+  const last = useRef<string>('');
+  useEffect(() => {
+    const key = state + round;
+    if (key === last.current) return;
+    last.current = key;
+    if (!sound) return;
+    if (state === 'go') sfx.go();
+    if (state === 'decoy') sfx.decoy();
+  }, [state, round, sound]);
+  const closeAt = view.timeline[round]?.closeAt;
+  useEffect(() => {
+    if (!closeAt) return;
+    const wait = closeAt + 1800 - now;
+    if (wait < 0 || wait > 20000) return;
+    const t = setTimeout(() => { refresh(); }, wait);
+    return () => clearTimeout(t);
+  }, [closeAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const result = view.results.at(-1);
+  const showResult = (state === 'closed' || state === 'break' || state === 'done') && result;
+  const label = { ready: `Starting in ${countdown}`, wait: 'Wait for green…', decoy: 'NOT YET', go: 'TAP NOW', closed: 'Round over', break: 'Next round', done: 'Finished' }[state];
+  return (
+    <div className={`screen-reaction ${state}`}>
+      <Light state={state} size="screen" />
+      <div className="stack">
+        <p className="screen-kicker">Round {Math.min(round + 1, view.rounds)} of {view.rounds}</p>
+        <p className="display screen-light-label">{label}</p>
+        {showResult && (
+          <ol className="podium screen-podium">{result.top.length ? result.top.map((t, i) => <li key={t.name}><b>{t.name}</b><span className="num">{t.ms} ms</span><span className="tag sodium">+{3 - i}</span></li>) : <li className="dim">Nobody tapped in time</li>}</ol>
+        )}
+      </div>
     </div>
   );
 }

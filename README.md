@@ -10,6 +10,19 @@ A live team game for college events. Teams join on their phones with a PIN, batt
 4. **BLACKOUT:** the desk’s red button stops all games, hands out abilities from the leaderboard and opens the hunt.
 5. **Hunt:** teams scan the three printed QR cards inside the game (or type the 6-character code under each card), put the digits in order and verify the number. Then they call.
 6. **Winner:** the organiser checks the call log and confirms the first correct caller.
+7. **Results:** share `/results/<PIN>`: the winner, final standings, a line for every game and the hunt timeline. Players get a link to it from their finale screen.
+
+### Co-host desk
+
+From the desk’s Links panel, create a co-host link for a helper. A co-host can confirm calls, adjust points and abilities, rename teams and pause or extend the clock. They can’t start games, trigger BLACKOUT or end the round, and the server enforces that, not just the buttons. The link is shown once; making a new one or turning it off cuts the old one.
+
+### Big screen
+
+The screen has a **Turn sound on** button (browsers need one click before a page can play sound). With sound on, it plays a power-down at BLACKOUT, a chime for each new game, a horn for every Rocket goal, the Reaction round lights, a ticking last minute and a fanfare for the winner. The sound is synthesised in the browser, so there are no audio files.
+
+### Live updates
+
+Every desk, phone and screen checks a tiny version number about every 0.6 seconds and only downloads the full state when it changed, so a game switch reaches every phone in under a second without a websocket service. Hidden tabs check five times less often.
 
 ## Mini games
 
@@ -18,8 +31,11 @@ A live team game for college events. Teams join on their phones with a PIN, batt
 | Riddle & logic | Every team plays the organiser’s riddles at once | 2 per solve, +1 for solving first, −1 per hint |
 | Sea Battle | Two teams, five hidden ships each, one shot per turn | 3 for the winner |
 | Rocket Shootout | Car-football penalties. The striker picks aim and boost, the keeper picks a position and a dive, both in secret. Five kicks each, then sudden death | 3 for the winner, 1 each for a draw |
+| Reaction round | Every team at once. Tap when the light turns green; a red flash is a trap. 3 to 10 rounds | 3, 2 and 1 for the fastest three each round |
 
 Rocket Shootout runs one deterministic simulation on the server when both teams have chosen. Every phone replays the same kick by running the same code. A turn that times out after 30 seconds is played with safe defaults, so a duel never stalls.
+
+The Reaction round’s timing is set by the server, so every phone and the big screen turn green together. Each phone times its own tap from the moment it showed green, and the server rejects taps before green (a false start scores nothing for that round), anything faster than 100 ms, and times that don’t fit when the tap arrived.
 
 ## Abilities
 

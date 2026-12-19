@@ -8,6 +8,8 @@ type Stored = { mission: Mission; version: number };
 
 export interface Store {
   get(id: string): Promise<Stored | null>;
+  /** Just the version number: one cheap read that tells a screen whether anything changed. */
+  version(id: string): Promise<number | null>;
   /** Saves only if nobody else saved since `version`. */
   save(id: string, version: number, mission: Mission): Promise<boolean>;
   /** Reserves a PIN for a mission. Fails if the PIN is taken. */
@@ -40,6 +42,10 @@ class RedisStore implements Store {
     if (!d) return null;
     return { mission: (typeof d === 'string' ? JSON.parse(d) : d) as Mission, version: Number(v) };
   }
+  async version(id: string) {
+    const v = await this.r.hget<string>(`bo:m:${id}`, 'v');
+    return v === null || v === undefined ? null : Number(v);
+  }
   async save(id: string, version: number, mission: Mission) {
     const res = await this.r.eval(CAS, [`bo:m:${id}`], [String(version), JSON.stringify(mission), String(version + 1), String(TTL_SECONDS)]);
     return Number(res) === 1;
@@ -66,6 +72,7 @@ class MemoryStore implements Store {
     const row = this.missions.get(id);
     return row ? { mission: JSON.parse(row.d) as Mission, version: row.v } : null;
   }
+  async version(id: string) { return this.missions.get(id)?.v ?? null; }
   async save(id: string, version: number, mission: Mission) {
     const cur = this.missions.get(id)?.v ?? 0;
     if (cur !== version) return false;

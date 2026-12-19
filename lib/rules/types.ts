@@ -49,7 +49,17 @@ export type RocketDuel = {
   finishedAt: number | null;
 };
 
-export type StageKind = 'riddles' | 'sea' | 'rocket';
+export type ReactionRound = {
+  start: number;
+  decoyAt: number | null;    // a red flash that punishes jumpy fingers
+  goAt: number;              // the moment the light turns green
+  closeAt: number;
+  taps: { team: string; ms: number | null; at: number }[];   // ms null = false start
+  scored: boolean;
+};
+export type ReactionGame = { rounds: ReactionRound[]; endsAt: number };
+
+export type StageKind = 'riddles' | 'sea' | 'rocket' | 'reaction';
 export type Stage = {
   id: string;
   kind: StageKind;
@@ -61,6 +71,7 @@ export type Stage = {
   solves?: { team: string; riddle: number; at: number }[];
   sea?: SeaDuel[];
   rocket?: RocketDuel[];
+  reaction?: ReactionGame;
 };
 
 export type LogEntry = { at: number; text: string };
@@ -72,6 +83,7 @@ export type Mission = {
   phone: string;
   practice: boolean;
   hostKeyHash: string;
+  cohostKeyHash?: string | null; // a helper's desk key: can confirm calls and adjust points, can't end the round
   createdAt: number;
   phase: 'lobby' | 'games' | 'hunt' | 'ended';
   duration: number;          // minutes for the whole round

@@ -2,13 +2,14 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { api, ClientError, formatClock, playerSession, useCountdown, usePoll, useToasts, type PlayerSession } from '@/lib/client.ts';
+import { api, ClientError, formatClock, playerSession, useCountdown, useLiveSync, useToasts, type PlayerSession } from '@/lib/client.ts';
 import type { playerView } from '@/lib/rules/mission.ts';
 import Toasts from '@/components/Toasts.tsx';
 import Leaderboard from '@/components/Leaderboard.tsx';
 import Riddles from '@/components/games/Riddles.tsx';
 import SeaBattle from '@/components/games/SeaBattle.tsx';
 import Rocket from '@/components/games/Rocket.tsx';
+import Reaction from '@/components/games/Reaction.tsx';
 import Hunt from '@/components/Hunt.tsx';
 import { BlackoutOverlay, Finale, PausedOverlay, StageIntro } from '@/components/Overlays.tsx';
 import '../game.css';
@@ -51,14 +52,14 @@ function Play() {
   }, [session, push]);
 
   useEffect(() => { if (step === 'play' && session) load(); }, [step, session, load]);
-  usePoll(load, 1500, step === 'play' && !!session);
+  useLiveSync(session?.missionId, load, step === 'play' && !!session);
 
   const act = useCallback(async (action: string, body: object = {}): Promise<string | false> => {
     if (!session) return false;
     try {
       const res = await api<{ view: View; message?: string }>('/api/play', { body: { m: session.missionId, action, ...body }, headers: { 'x-team-token': session.token } });
       setView(res.view);
-      if (res.message && action !== 'hint') push(res.message, 'ok');
+      if (res.message && action !== 'hint' && action !== 'react') push(res.message, 'ok');
       return res.message ?? '';
     } catch (e) {
       push((e as Error).message, 'error');
@@ -77,7 +78,7 @@ function Play() {
   if (step === 'pin') return <PinStep onPin={(p) => router.push('/play?pin=' + p + (clue ? '&clue=' + clue : ''))} />;
   if (step === 'team') return <><TeamStep pin={pinParam} onJoined={joined} onBack={() => router.push('/play')} push={push} /><Toasts toasts={toasts} dismiss={dismiss} /></>;
   return <>
-    {view && session ? <Terminal view={view} session={session} act={act} offline={offline} clue={clue} onLeave={() => { playerSession.clear(); setSession(null); setView(null); router.push('/'); }} />
+    {view && session ? <Terminal view={view} session={session} act={act} refresh={load} offline={offline} clue={clue} onLeave={() => { playerSession.clear(); setSession(null); setView(null); router.push('/'); }} />
       : <main className="center-screen"><p className="dim">Connecting to your team…</p></main>}
     <Toasts toasts={toasts} dismiss={dismiss} />
   </>;
@@ -156,7 +157,7 @@ function TeamStep({ pin, onJoined, onBack, push }: { pin: string; onJoined: (s: 
   );
 }
 
-function Terminal({ view, session, act, offline, clue, onLeave }: { view: View; session: PlayerSession; act: (a: string, b?: object) => Promise<string | false>; offline: boolean; clue: string | null; onLeave: () => void }) {
+function Terminal({ view, session, act, refresh, offline, clue, onLeave }: { view: View; session: PlayerSession; act: (a: string, b?: object) => Promise<string | false>; refresh: () => Promise<void>; offline: boolean; clue: string | null; onLeave: () => void }) {
   const running = view.phase !== 'lobby' && view.phase !== 'ended' && !view.paused;
   const left = useCountdown(view.left, view.serverNow, running);
   const jamLeft = useCountdown(view.team.jammedFor, view.serverNow, view.team.jammedFor > 0 && !view.paused);
@@ -229,8 +230,9 @@ function Terminal({ view, session, act, offline, clue, onLeave }: { view: View; 
           {view.phase === 'games' && view.game?.kind === 'riddles' && <Riddles stageId={view.stage!.id} riddles={view.game.riddles} act={act} disabled={disabled} />}
           {view.phase === 'games' && view.game?.kind === 'sea' && <SeaBattle key={view.stage!.id} view={view.game.sea} act={act} disabled={disabled} />}
           {view.phase === 'games' && view.game?.kind === 'rocket' && <Rocket key={view.stage!.id} view={view.game.rocket} act={act} disabled={disabled} />}
+          {view.phase === 'games' && view.game?.kind === 'reaction' && <Reaction key={view.stage!.id} view={view.game.reaction} serverNow={view.serverNow} act={act} refresh={refresh} disabled={disabled} />}
           {view.phase === 'hunt' && <Hunt team={view.team} phone={view.phone} rivals={view.rivals} practice={view.event.practice} practiceTokens={view.practiceTokens} jamLeft={jamLeft} closed={closed || offline} act={act} />}
-          {view.phase === 'ended' && <Finale winner={view.winner} me={view.team.name} />}
+          {view.phase === 'ended' && <Finale winner={view.winner} me={view.team.name} pin={view.event.pin} />}
         </div>
         <aside className="term-side">
           <div className="spread"><h3>Leaderboard</h3>{view.phase === 'hunt' && abilities && <span className="tag sodium small">{abilities}</span>}</div>

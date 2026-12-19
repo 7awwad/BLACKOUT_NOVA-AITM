@@ -28,3 +28,12 @@
 .screen .frag-dots i { background: var(--rule); border-radius: 3px; display: inline-block; }
 .screen .frag-dots i.on { background: var(--alarm); }
 .screen .frag-dots { display: inline-flex; gap: 6px; }
+
+.sound-toggle { appearance: none; border: 1px solid var(--rule); background: transparent; color: var(--dim); border-radius: 999px; padding: 0.4em 0.9em; cursor: pointer; font-size: 0.8em; }
+.sound-toggle.on { color: var(--signal); border-color: rgb(87 199 176 / 0.5); }
+.screen-reaction { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3vw; align-items: start; padding: 1vh 0; }
+.screen-reaction .stack { gap: 1.2vh; }
+.screen-light-label { font-size: clamp(2.6rem, 5.4vw, 6rem); line-height: 0.95; white-space: nowrap; }
+.screen-reaction.go .screen-light-label { color: #4ade80; }
+.screen-reaction.decoy .screen-light-label { color: var(--alarm); animation: shake 0.3s; }
+.screen-podium li { font-size: 1.2em; }

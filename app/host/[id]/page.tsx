@@ -2,7 +2,7 @@
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
-import { api, ClientError, formatClock, hostedEvents, useCountdown, usePoll, useToasts } from '@/lib/client.ts';
+import { api, ClientError, formatClock, hostedEvents, useCountdown, useLiveSync, useToasts } from '@/lib/client.ts';
 import type { hostView } from '@/lib/rules/mission.ts';
 import type { Riddle, StageKind } from '@/lib/rules/types.ts';
 import Toasts from '@/components/Toasts.tsx';
@@ -12,7 +12,8 @@ import '../../game.css';
 
 type HostMission = ReturnType<typeof hostView>;
 type Tab = 'run' | 'teams' | 'riddles' | 'cards' | 'log';
-const GAME_NAMES: Record<StageKind, string> = { riddles: 'Riddle & logic', sea: 'Sea Battle', rocket: 'Rocket Shootout' };
+const GAME_NAMES: Record<StageKind, string> = { riddles: 'Riddle & logic', sea: 'Sea Battle', rocket: 'Rocket Shootout', reaction: 'Reaction round' };
+const DUELS: StageKind[] = ['sea', 'rocket'];
 const AWARDS: Record<number, string> = { 1: 'Reveal + Jam', 2: 'Jam + Shield', 3: 'Shield' };
 
 export default function DeskPage({ params }: { params: Promise<{ id: string }> }) {
@@ -49,13 +50,15 @@ function Desk({ id, hostKey }: { id: string; hostKey: string }) {
   const [tab, setTab] = useState<Tab>('run');
   const [busy, setBusy] = useState(false);
   const [origin, setOrigin] = useState('');
+  const [role, setRole] = useState<'host' | 'cohost'>('host');
+  const [cohostLink, setCohostLink] = useState('');
   useEffect(() => setOrigin(location.origin), []);
   const headers = useMemo(() => ({ 'x-host-key': hostKey }), [hostKey]);
 
   const load = useCallback(async () => {
     try {
-      const r = await api<{ mission: HostMission }>('/api/events/' + id, { headers });
-      setM(r.mission); setOffline(false);
+      const r = await api<{ mission: HostMission; role: 'host' | 'cohost' }>('/api/events/' + id, { headers });
+      setM(r.mission); setRole(r.role); setOffline(false);
       const saved = hostedEvents.get(id);
       if (saved && (saved.pin !== r.mission.pin || saved.name !== r.mission.name)) hostedEvents.save({ ...saved, pin: r.mission.pin, name: (r.mission.practice ? 'Practice: ' : '') + r.mission.name });
     } catch (e) {
@@ -63,13 +66,16 @@ function Desk({ id, hostKey }: { id: string; hostKey: string }) {
     }
   }, [id, headers]);
   useEffect(() => { load(); }, [load]);
-  usePoll(load, 1500, !denied);
+  useLiveSync(id, load, !denied);
 
   const act = useCallback(async (action: string, body: object = {}) => {
     setBusy(true);
     try {
-      const r = await api<{ mission: HostMission; message?: string }>('/api/events/' + id, { body: { action, ...body }, headers });
-      setM(r.mission); if (r.message) push(r.message, 'ok'); return true;
+      const r = await api<{ mission: HostMission; message?: string; cohostKey?: string | null }>('/api/events/' + id, { body: { action, ...body }, headers });
+      setM(r.mission); if (r.message) push(r.message, 'ok');
+      if (action === 'cohost' && r.cohostKey) setCohostLink(`${location.origin}/host/${id}#key=${r.cohostKey}`);
+      if (action === 'cohost-revoke') setCohostLink('');
+      return true;
     } catch (e) { push((e as Error).message, 'error'); return false; } finally { setBusy(false); }
   }, [id, headers, push]);
 
@@ -101,19 +107,20 @@ function Desk({ id, hostKey }: { id: string; hostKey: string }) {
           </div>
         </div>
         <nav className="wrap tabs" aria-label="Desk sections">
-          {(['run', 'teams', 'riddles', 'cards', 'log'] as Tab[]).map((t) => (
+          {((role === 'host' ? ['run', 'teams', 'riddles', 'cards', 'log'] : ['run', 'teams', 'cards', 'log']) as Tab[]).map((t) => (
             <button key={t} className={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
               {{ run: 'Run the round', teams: `Teams (${m.teams.length})`, riddles: 'Riddles', cards: 'QR cards', log: 'Activity' }[t]}
             </button>
           ))}
         </nav>
         {offline && <p className="offline">Reconnecting to mission control…</p>}
+        {role === 'cohost' && <p className="cohost-bar">Co-host desk: you can confirm calls, adjust points and abilities, and pause the clock. The organiser runs the games and BLACKOUT.</p>}
       </header>
 
       <main className="wrap desk-main">
-        {tab === 'run' && <Run m={m} act={act} busy={busy} joinUrl={joinUrl} origin={origin} />}
-        {tab === 'teams' && <Teams m={m} act={act} busy={busy} />}
-        {tab === 'riddles' && <RiddleEditor m={m} act={act} busy={busy} />}
+        {tab === 'run' && <Run m={m} act={act} busy={busy} joinUrl={joinUrl} origin={origin} cohost={role === 'cohost'} />}
+        {tab === 'teams' && <Teams m={m} act={act} busy={busy} cohost={role === 'cohost'} />}
+        {tab === 'riddles' && role === 'host' && <RiddleEditor m={m} act={act} busy={busy} />}
         {tab === 'cards' && <Cards m={m} origin={origin} />}
         {tab === 'log' && (
           <section className="panel">
@@ -125,7 +132,18 @@ function Desk({ id, hostKey }: { id: string; hostKey: string }) {
           <h2 className="h-small">Links</h2>
           <div className="link-row"><span><b>Players</b><span className="dim small">{joinUrl}</span></span><button className="btn ghost small" onClick={() => copy(joinUrl, 'Join link')}>Copy</button></div>
           <div className="link-row"><span><b>Big screen</b><span className="dim small">{origin}/screen/{m.pin}</span></span><a className="btn ghost small" href={`/screen/${m.pin}`} target="_blank" rel="noreferrer">Open</a></div>
-          <div className="link-row"><span><b>This desk, on another device</b><span className="dim small">Keep this private. Anyone with it can run your event.</span></span><button className="btn ghost small" onClick={() => copy(deskLink, 'Private desk link')}>Copy</button></div>
+          <div className="link-row"><span><b>Results to share</b><span className="dim small">{origin}/results/{m.pin}</span></span><a className="btn ghost small" href={`/results/${m.pin}`} target="_blank" rel="noreferrer">Open</a></div>
+          <div className="link-row"><span><b>{role === 'host' ? 'This desk, on another device' : 'This co-host desk, on another device'}</b><span className="dim small">Keep this private. {role === 'host' ? 'Anyone with it can run your event.' : 'Anyone with it can confirm calls and change points.'}</span></span><button className="btn ghost small" onClick={() => copy(deskLink, 'Private desk link')}>Copy</button></div>
+          {role === 'host' && (
+            <div className="link-row">
+              <span><b>Co-host link</b><span className="dim small">{cohostLink ? 'Send this to your helper. It’s shown once; making a new one turns the old one off.' : m.hasCohost ? 'A co-host link is active.' : 'For a helper who confirms calls and keeps score, but can’t start games, trigger BLACKOUT or end the round.'}</span>{cohostLink && <code className="cohost-link">{cohostLink}</code>}</span>
+              <span className="row" style={{ gap: 6 }}>
+                {cohostLink && <button className="btn small" onClick={() => copy(cohostLink, 'Co-host link')}>Copy</button>}
+                <button className="btn ghost small" disabled={busy} onClick={() => act('cohost')}>{m.hasCohost ? 'New link' : 'Create'}</button>
+                {m.hasCohost && <button className="btn ghost small" disabled={busy} onClick={() => act('cohost-revoke')}>Turn off</button>}
+              </span>
+            </div>
+          )}
         </section>
       </main>
       <Toasts toasts={toasts} dismiss={dismiss} />
@@ -135,7 +153,7 @@ function Desk({ id, hostKey }: { id: string; hostKey: string }) {
 
 type ActFn = (action: string, body?: object) => Promise<boolean>;
 
-function Run({ m, act, busy, joinUrl, origin }: { m: HostMission; act: ActFn; busy: boolean; joinUrl: string; origin: string }) {
+function Run({ m, act, busy, joinUrl, origin, cohost }: { m: HostMission; act: ActFn; busy: boolean; joinUrl: string; origin: string; cohost: boolean }) {
   const [confirmBlackout, setConfirmBlackout] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const winner = m.teams.find((t) => t.id === m.winner);
@@ -143,17 +161,17 @@ function Run({ m, act, busy, joinUrl, origin }: { m: HostMission; act: ActFn; bu
   return (
     <div className="run-grid">
       <div className="stack">
-        {m.phase === 'lobby' && <Lobby m={m} act={act} busy={busy} joinUrl={joinUrl} origin={origin} />}
+        {m.phase === 'lobby' && <Lobby m={m} act={act} busy={busy} joinUrl={joinUrl} origin={origin} cohost={cohost} />}
         {m.phase === 'games' && <>
-          {m.stage ? <LiveStage m={m} act={act} busy={busy} /> : null}
-          <NextGame m={m} act={act} busy={busy} />
-          <section className="panel blackout-panel">
+          {m.stage ? <LiveStage m={m} act={act} busy={busy} cohost={cohost} /> : cohost ? <section className="panel"><h2>Between games</h2><p className="dim">The organiser is choosing the next game.</p></section> : null}
+          {!cohost && <NextGame key={(m.stage?.kind ?? "none") + m.stages.length} m={m} act={act} busy={busy} />}
+          {!cohost && <section className="panel blackout-panel">
             <div>
               <h2>Cut the power</h2>
               <p className="dim">BLACKOUT stops every game on every screen, hands out abilities from the leaderboard, and opens the QR hunt. It can’t be undone.</p>
             </div>
             <button className="btn alarm big" disabled={busy || !!m.pausedAt} onClick={() => setConfirmBlackout(true)}>Trigger BLACKOUT</button>
-          </section>
+          </section>}
         </>}
         {(m.phase === 'hunt' || m.phase === 'ended') && <HuntDesk m={m} act={act} busy={busy} />}
         {m.phase === 'ended' && (
@@ -162,7 +180,7 @@ function Run({ m, act, busy, joinUrl, origin }: { m: HostMission; act: ActFn; bu
             <p className="display finale-name">{winner?.name ?? 'Ended'}</p>
           </section>
         )}
-        {m.phase !== 'ended' && m.phase !== 'lobby' && <button className="linkish small end-link" onClick={() => setConfirmEnd(true)}>End the round without a winner</button>}
+        {!cohost && m.phase !== 'ended' && m.phase !== 'lobby' && <button className="linkish small end-link" onClick={() => setConfirmEnd(true)}>End the round without a winner</button>}
       </div>
       <aside className="stack desk-side">
         <section className="panel">
@@ -220,7 +238,7 @@ function JoinQr({ url }: { url: string }) {
   return src ? <img className="join-qr" src={src} alt={`QR code to join: ${url}`} /> : <div className="join-qr" />;
 }
 
-function Lobby({ m, act, busy, joinUrl, origin }: { m: HostMission; act: ActFn; busy: boolean; joinUrl: string; origin: string }) {
+function Lobby({ m, act, busy, joinUrl, origin, cohost }: { m: HostMission; act: ActFn; busy: boolean; joinUrl: string; origin: string; cohost: boolean }) {
   return (
     <section className="panel lobby">
       <div className="lobby-join">
@@ -234,7 +252,7 @@ function Lobby({ m, act, busy, joinUrl, origin }: { m: HostMission; act: ActFn; 
       </div>
       <div className="spread">
         <h3>{m.teams.length === 0 ? 'Waiting for teams…' : `${m.teams.length} team${m.teams.length > 1 ? 's' : ''} in`}</h3>
-        <button className="btn big" disabled={busy || m.teams.length < 2} onClick={() => act('start')}>Start the round</button>
+        {!cohost && <button className="btn big" disabled={busy || m.teams.length < 2} onClick={() => act('start')}>Start the round</button>}
       </div>
       <ul className="team-pills">{m.teams.map((t) => <li key={t.id}>{t.name}</li>)}</ul>
       {m.teams.length < 2 && <p className="tiny dim">You need at least two teams to start. The clock starts when you press Start.</p>}
@@ -250,7 +268,9 @@ function autoPairs(m: HostMission, mode: 'rank' | 'shuffle'): string[][] {
 }
 
 function NextGame({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
-  const [kind, setKind] = useState<StageKind>(m.stage ? (m.stage.kind === 'riddles' ? 'sea' : m.stage.kind === 'sea' ? 'rocket' : 'riddles') : 'riddles');
+  const order: StageKind[] = ['riddles', 'sea', 'rocket', 'reaction'];
+  const [kind, setKind] = useState<StageKind>(m.stage ? order[(order.indexOf(m.stage.kind) + 1) % order.length] : 'riddles');
+  const [rounds, setRounds] = useState(5);
   const [pairs, setPairs] = useState<string[][]>(() => autoPairs(m, 'rank'));
   const teamIds = m.teams.map((t) => t.id).join();
   useEffect(() => { setPairs(autoPairs(m, 'rank')); }, [teamIds]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -267,7 +287,7 @@ function NextGame({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
       return next;
     });
   };
-  const duel = kind !== 'riddles';
+  const duel = DUELS.includes(kind);
   const valid = !duel || (pairs.length > 0 && pairs.every((p) => p[0] && p[1] && p[0] !== p[1]));
 
   return (
@@ -277,13 +297,19 @@ function NextGame({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
         {m.stages.length > 0 && <span className="tiny dim">{m.stages.length} played: {m.stages.map((s) => GAME_NAMES[s.kind]).reverse().join(', ')}</span>}
       </div>
       <div className="game-picker" role="radiogroup" aria-label="Game">
-        {(['riddles', 'sea', 'rocket'] as StageKind[]).map((k) => (
+        {order.map((k) => (
           <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>
             <b>{GAME_NAMES[k]}</b>
-            <span className="small dim">{k === 'riddles' ? `All teams at once, ${m.riddles.length} riddles` : k === 'sea' ? 'Pairs of teams, hidden fleets' : 'Pairs of teams, car-football penalties'}</span>
+            <span className="small dim">{{ riddles: `All teams at once, ${m.riddles.length} riddles`, sea: 'Pairs of teams, hidden fleets', rocket: 'Pairs of teams, car-football penalties', reaction: 'All teams at once, fastest tap on green' }[k]}</span>
           </button>
         ))}
       </div>
+      {kind === 'reaction' && (
+        <label className="field rounds-field">
+          <span>Rounds <span className="hint">About 10 seconds each. Best on the big screen with sound on.</span></span>
+          <select className="input" value={rounds} onChange={(e) => setRounds(Number(e.target.value))}>{[3, 4, 5, 6, 7, 8, 10].map((n) => <option key={n} value={n}>{n} rounds</option>)}</select>
+        </label>
+      )}
       {duel && (
         <div className="stack">
           <div className="spread">
@@ -309,22 +335,22 @@ function NextGame({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
           </div>
         </div>
       )}
-      <button className="btn big" disabled={busy || !valid || !!m.pausedAt} onClick={() => act('stage', { kind, pairs: duel ? pairs : undefined })}>
-        {m.stage ? `End ${GAME_NAMES[m.stage.kind]} and start ${GAME_NAMES[kind]}` : `Start ${GAME_NAMES[kind]} on every screen`}
+      <button className="btn big" disabled={busy || !valid || !!m.pausedAt} onClick={() => act('stage', { kind, pairs: duel ? pairs : undefined, rounds: kind === 'reaction' ? rounds : undefined })}>
+        {m.stage ? (m.stage.kind === kind ? `Restart ${GAME_NAMES[kind]} as a new game` : `End ${GAME_NAMES[m.stage.kind]} and start ${GAME_NAMES[kind]}`) : `Start ${GAME_NAMES[kind]} on every screen`}
       </button>
       {m.pausedAt && <p className="tiny dim">Resume the round to switch games.</p>}
     </section>
   );
 }
 
-function LiveStage({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
+function LiveStage({ m, act, busy, cohost }: { m: HostMission; act: ActFn; busy: boolean; cohost: boolean }) {
   const s = m.stage!;
   const name = (id: string) => m.teams.find((t) => t.id === id)?.name ?? '—';
   return (
     <section className="panel stack live-stage">
       <div className="spread">
         <div><span className="tag signal"><span className="dot live" /> Live on every screen</span><h2>Game {s.number}: {GAME_NAMES[s.kind]}</h2></div>
-        <button className="btn ghost" disabled={busy} onClick={() => act('end-stage')}>Finish this game</button>
+        {!cohost && <button className="btn ghost" disabled={busy} onClick={() => act('end-stage')}>Finish this game</button>}
       </div>
       {s.kind === 'riddles' && (
         <table className="desk-table">
@@ -343,6 +369,23 @@ function LiveStage({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean
           </li>
         ))}</ul>
       )}
+      {s.kind === 'reaction' && m.reactionLive && (() => {
+        const v = m.reactionLive;
+        const played = v.results.length;
+        return (
+          <div className="stack">
+            <p className="dim">{played >= v.rounds ? 'All rounds played. Finish the game or start the next one.' : `Round ${Math.min(played + 1, v.rounds)} of ${v.rounds} is on every screen.`}</p>
+            {v.results.length > 0 && (
+              <table className="desk-table">
+                <thead><tr><th>Round</th><th>Fastest</th><th>2nd</th><th>3rd</th></tr></thead>
+                <tbody>{v.results.map((r) => (
+                  <tr key={r.round}><td>{r.round + 1}</td>{[0, 1, 2].map((n) => <td key={n}>{r.top[n] ? <>{r.top[n].name} <span className="dim num">{r.top[n].ms} ms</span></> : <span className="dim">—</span>}</td>)}</tr>
+                ))}</tbody>
+              </table>
+            )}
+          </div>
+        );
+      })()}
       {s.kind === 'rocket' && (
         <ul className="duels">{s.rocket!.map((g) => (
           <li key={g.id}>
@@ -351,7 +394,7 @@ function LiveStage({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean
           </li>
         ))}</ul>
       )}
-      <p className="tiny dim">Points are added as soon as a duel or riddle is won. Finishing the game early leaves unfinished duels without points.</p>
+      <p className="tiny dim">{m.stage?.kind === 'reaction' ? 'Points are added after each round. Finishing early skips the rounds not yet played.' : 'Points are added as soon as a duel or riddle is won. Finishing the game early leaves unfinished duels without points.'}</p>
     </section>
   );
 }
@@ -407,7 +450,7 @@ function HuntDesk({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
   );
 }
 
-function Teams({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
+function Teams({ m, act, busy, cohost }: { m: HostMission; act: ActFn; busy: boolean; cohost: boolean }) {
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   return (
     <section className="panel stack">
@@ -431,7 +474,7 @@ function Teams({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) 
                 <td className="num">{t.points}</td>
                 <td className="row" style={{ justifyContent: 'flex-end' }}>
                   {editing?.id !== t.id && <button className="btn ghost small" onClick={() => setEditing({ id: t.id, name: t.name })}>Rename</button>}
-                  {m.phase === 'lobby' && <button className="btn ghost small" disabled={busy} onClick={() => act('remove', { teamId: t.id })}>Remove</button>}
+                  {m.phase === 'lobby' && !cohost && <button className="btn ghost small" disabled={busy} onClick={() => act('remove', { teamId: t.id })}>Remove</button>}
                 </td>
               </tr>
             ))}</tbody>

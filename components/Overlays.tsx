@@ -50,13 +50,14 @@ export function PausedOverlay() {
   );
 }
 
-export function Finale({ winner, me }: { winner: string | null; me?: string }) {
+export function Finale({ winner, me, pin }: { winner: string | null; me?: string; pin?: string }) {
   const mine = !!winner && winner === me;
   return (
     <div className={`finale ${mine ? 'mine' : ''}`}>
       <p className="small dim">{winner ? 'First correct call' : 'Round over'}</p>
       <p className="display finale-name">{winner ?? 'The lights are back on'}</p>
       <p className="lede">{mine ? 'That’s you. Your team won BLACKOUT.' : winner ? 'won BLACKOUT. Thanks for playing.' : 'The organiser ended the round. Check the leaderboard for the final standings.'}</p>
+      {pin && <a className="btn ghost" href={`/results/${pin}`}>See the full results</a>}
     </div>
   );
 }

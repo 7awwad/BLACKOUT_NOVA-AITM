@@ -70,6 +70,35 @@ export function usePoll(fn: () => Promise<void>, ms: number, enabled = true) {
   }, [ms, enabled]);
 }
 
+// Near-instant updates without a push service: check a tiny version number
+// several times a second and fetch the full view only when it changes. A slower
+// safety refresh keeps server-run clocks (turn timeouts, round scoring) moving.
+export function useLiveSync(missionId: string | null | undefined, refresh: () => Promise<void>, enabled = true, opts = { check: 600, safety: 4000 }) {
+  const saved = useRef(refresh);
+  saved.current = refresh;
+  useEffect(() => {
+    if (!enabled || !missionId) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let last: string | null = null;
+    let lastFull = Date.now();
+    const full = async () => { lastFull = Date.now(); try { await saved.current(); } catch { /* caller shows state */ } };
+    const tick = async () => {
+      if (stop) return;
+      try {
+        const res = await fetch('/api/v?m=' + missionId, { cache: 'no-store' });
+        const v = res.ok ? await res.text() : null;
+        if (v === null || v !== last || Date.now() - lastFull > opts.safety) { last = v; await full(); }
+      } catch { await full(); }
+      if (!stop) timer = setTimeout(tick, document.hidden ? opts.check * 5 : opts.check);
+    };
+    const wake = () => { if (!document.hidden) { clearTimeout(timer); tick(); } };
+    timer = setTimeout(tick, opts.check);
+    document.addEventListener('visibilitychange', wake);
+    return () => { stop = true; clearTimeout(timer); document.removeEventListener('visibilitychange', wake); };
+  }, [missionId, enabled, opts.check, opts.safety]);
+}
+
 // A local clock that follows the server's countdown between polls.
 export function useCountdown(left: number | undefined, serverNow: number | undefined, running: boolean) {
   const [now, setNow] = useState(Date.now());

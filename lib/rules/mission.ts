@@ -3,13 +3,17 @@
 import type { AbilityKind, Mission, Riddle, Stage, StageKind, Team } from './types.ts';
 import { newSeaDuel, seaDeploy, seaFire, seaView, SEA_WIN_POINTS, type SeaView } from './sea.ts';
 import { newRocketDuel, rocketSubmit, rocketTimeouts, rocketView, ROCKET_DRAW_POINTS, ROCKET_WIN_POINTS, type RocketView } from './rocket.ts';
+import { newReactionGame, reactionTap, reactionView, scoreReaction, shiftReaction, type ReactionView } from './reaction.ts';
 
 export const MAX_TEAMS = 16;
 export const JAM_MS = 45000;
 export const RIDDLE_POINTS = 2;
 export const FIRST_SOLVE_BONUS = 1;
 export const HINT_COST = 1;
-export const STAGE_NAMES: Record<StageKind, string> = { riddles: 'Riddle & logic', sea: 'Sea Battle', rocket: 'Rocket Shootout' };
+export const STAGE_NAMES: Record<StageKind, string> = { riddles: 'Riddle & logic', sea: 'Sea Battle', rocket: 'Rocket Shootout', reaction: 'Reaction round' };
+export const DUEL_KINDS: StageKind[] = ['sea', 'rocket'];
+/** Actions a co-host may take: confirm calls and keep score, but never end the round or run the games. */
+export const COHOST_ACTIONS = ['points', 'grant', 'winner', 'rename', 'pause', 'resume', 'extend'];
 
 export const FRAGMENTS = [
   { name: 'NOVA', start: 0, end: 3, hint: 'Every call begins with me.' },
@@ -155,6 +159,7 @@ export function hostAction(m: Mission, action: string, b: Record<string, unknown
       m.startedAt += gap; m.pausedAt = null;
       // Shift per-turn clocks so nobody loses time to the pause.
       for (const g of m.stage?.rocket ?? []) if (g.turn) g.turn.openedAt += gap;
+      if (m.stage?.reaction) shiftReaction(m.stage.reaction, gap);
       for (const t of m.teams) if (t.jammedUntil > now - gap) t.jammedUntil += gap;
       log(m, 'Round resumed', now); return { message: 'Round resumed.' };
     }
@@ -165,7 +170,7 @@ export function hostAction(m: Mission, action: string, b: Record<string, unknown
       m.duration = Math.min(180, m.duration + minutes); log(m, `Clock extended by ${minutes} min`, now);
       return { message: `Added ${minutes} minute${minutes > 1 ? 's' : ''}.` };
     }
-    case 'stage': return startStage(m, b.kind, b.pairs, now);
+    case 'stage': return startStage(m, b.kind, b.pairs, now, b.rounds);
     case 'end-stage': {
       if (!m.stage) return fail('No game is running.');
       const name = STAGE_NAMES[m.stage.kind]; endStage(m, now); return { message: `${name} finished. Points are on the leaderboard.` };
@@ -208,13 +213,15 @@ export function hostAction(m: Mission, action: string, b: Record<string, unknown
   }
 }
 
-function startStage(m: Mission, rawKind: unknown, rawPairs: unknown, now: number): Outcome {
+function startStage(m: Mission, rawKind: unknown, rawPairs: unknown, now: number, rawRounds?: unknown): Outcome {
   if (m.phase !== 'games') return fail(m.phase === 'lobby' ? 'Start the round first.' : 'Games are over once BLACKOUT is triggered.');
   if (m.pausedAt) return fail('Resume the round before switching games.');
   const kind = rawKind as StageKind;
-  if (!['riddles', 'sea', 'rocket'].includes(kind)) return fail('Choose a game.');
+  if (!Object.keys(STAGE_NAMES).includes(kind)) return fail('Choose a game.');
+  const rounds = rawRounds === undefined ? 5 : Number(rawRounds);
+  if (kind === 'reaction' && (!Number.isInteger(rounds) || rounds < 3 || rounds > 10)) return fail('Play between 3 and 10 reaction rounds.');
   let pairs: [string, string][] = [];
-  if (kind !== 'riddles') {
+  if (DUEL_KINDS.includes(kind)) {
     if (!Array.isArray(rawPairs) || rawPairs.length < 1) return fail('Pair up at least two teams.');
     const seen = new Set<string>();
     for (const p of rawPairs) {
@@ -233,6 +240,7 @@ function startStage(m: Mission, rawKind: unknown, rawPairs: unknown, now: number
   if (kind === 'riddles') { stage.riddles = structuredClone(m.riddles); stage.solves = []; }
   if (kind === 'sea') stage.sea = pairs.map(([a, b]) => newSeaDuel(crypto.randomUUID(), a, b, coin()));
   if (kind === 'rocket') stage.rocket = pairs.map(([a, b]) => newRocketDuel(crypto.randomUUID(), a, b, coin(), now, seed()));
+  if (kind === 'reaction') stage.reaction = newReactionGame(now, rounds, seed);
   m.stage = stage;
   log(m, `Game ${stage.number}: ${STAGE_NAMES[kind]} started` + (previous ? ` (replacing ${previous})` : ''), now);
   return { message: `${STAGE_NAMES[kind]} is live on every team’s screen.` };
@@ -240,6 +248,7 @@ function startStage(m: Mission, rawKind: unknown, rawPairs: unknown, now: number
 
 function endStage(m: Mission, now: number) {
   const s = m.stage; if (!s) return;
+  if (s.reaction) settleReaction(m, s.reaction, now);
   s.status = 'done'; s.endedAt = now;
   m.stages.unshift(s); m.stage = null;
   log(m, `${STAGE_NAMES[s.kind]} finished`, now);
@@ -345,6 +354,11 @@ export function playerAction(m: Mission, t: Team, action: string, b: Record<stri
     return { message: r.message };
   }
 
+  if (s.kind === 'reaction' && action === 'react') {
+    const r = reactionTap(s.reaction!, t.id, b.round, b.ms, b.early, now);
+    return r.error ? fail(r.error, 409) : { message: r.message };
+  }
+
   return fail(`That move isn’t part of ${STAGE_NAMES[s.kind]}.`);
 }
 
@@ -384,9 +398,26 @@ function useAbility(m: Mission, t: Team, rawKind: unknown, target: unknown, now:
   return { message: `${victim.name} is jammed for 45 seconds.` };
 }
 
-// Server-owned clocks: rocket turns that ran out of time.
+function settleReaction(m: Mission, g: NonNullable<Stage['reaction']>, now: number): boolean {
+  const awards = scoreReaction(g, now);
+  const ids = Object.keys(awards);
+  for (const id of ids) {
+    const t = m.teams.find((x) => x.id === id);
+    if (t) addPoints(t, awards[id]);
+  }
+  if (ids.length) log(m, 'Reaction: ' + ids.map((id) => `${nameOf(m)(id)} +${awards[id]}`).join(', '), now);
+  return g.rounds.some((r) => r.scored);
+}
+
+// Server-owned clocks: rocket turns that ran out of time and reaction rounds that closed.
 export function advance(m: Mission, now = Date.now()): boolean {
-  if (m.phase !== 'games' || m.pausedAt || !m.stage || m.stage.kind !== 'rocket') return false;
+  if (m.phase !== 'games' || m.pausedAt || !m.stage) return false;
+  if (m.stage.reaction) {
+    const before = m.stage.reaction.rounds.filter((r) => r.scored).length;
+    settleReaction(m, m.stage.reaction, now);
+    return m.stage.reaction.rounds.filter((r) => r.scored).length !== before;
+  }
+  if (m.stage.kind !== 'rocket') return false;
   let changed = false;
   for (const g of m.stage.rocket ?? []) {
     const before = g.kicks.length;
@@ -404,10 +435,11 @@ export function playerView(m: Mission, t: Team, now = Date.now()) {
   const s = m.stage;
   const name = nameOf(m);
   let game: null | { kind: 'riddles'; riddles: { title: string; question: string; solved: boolean; solvedBy: number }[] }
-    | { kind: 'sea'; sea: SeaView | null } | { kind: 'rocket'; rocket: RocketView | null } = null;
+    | { kind: 'sea'; sea: SeaView | null } | { kind: 'rocket'; rocket: RocketView | null } | { kind: 'reaction'; reaction: ReactionView } = null;
   if (s?.kind === 'riddles') game = { kind: 'riddles', riddles: s.riddles!.map((r, i) => ({ title: r.title, question: r.question, solved: s.solves!.some((x) => x.team === t.id && x.riddle === i), solvedBy: s.solves!.filter((x) => x.riddle === i).length })) };
   if (s?.kind === 'sea') { const g = s.sea!.find((d) => d.teams.includes(t.id)); game = { kind: 'sea', sea: g ? seaView(g, t.id, name) : null }; }
   if (s?.kind === 'rocket') { const g = s.rocket!.find((d) => d.teams.includes(t.id)); game = { kind: 'rocket', rocket: g ? rocketView(g, t.id, name, now) : null }; }
+  if (s?.kind === 'reaction') game = { kind: 'reaction', reaction: reactionView(s.reaction!, t.id, name, now) };
   return {
     event: { name: m.name, pin: m.pin, practice: m.practice },
     phase: m.phase,
@@ -430,9 +462,11 @@ export function playerView(m: Mission, t: Team, now = Date.now()) {
 }
 
 export function hostView(m: Mission, now = Date.now()) {
-  const { hostKeyHash: _k, teams, ...rest } = m;
+  const { hostKeyHash: _k, cohostKeyHash: _c, teams, ...rest } = m;
   return {
     ...rest,
+    hasCohost: !!m.cohostKeyHash,
+    reactionLive: m.stage?.reaction ? reactionView(m.stage.reaction, null, nameOf(m), now) : null,
     teams: teams.map(({ tokens, ...t }) => ({ ...t, devices: tokens.length, jammedFor: Math.max(0, Math.ceil((t.jammedUntil - now) / 1000)) })),
     left: timeLeft(m, now),
     serverNow: now,
@@ -447,15 +481,53 @@ export function screenView(m: Mission, now = Date.now()) {
   const duels = s?.sea?.map((g) => ({ a: name(g.teams[0]), b: name(g.teams[1]), status: g.winner ? `${name(g.winner)} won` : g.startedAt ? `${g.shots.length} shots fired` : `${Object.keys(g.fleets).length}/2 fleets ready` }))
     ?? s?.rocket?.map((g) => ({ a: name(g.teams[0]), b: name(g.teams[1]), status: g.winner ? `${name(g.winner)} won ${g.goals[g.winner]}–${g.goals[g.teams.find((x) => x !== g.winner)!]}` : g.draw ? 'Draw' : `${g.goals[g.teams[0]]} – ${g.goals[g.teams[1]]}` })) ?? [];
   return {
+    id: m.id,
     event: { name: m.name, pin: m.pin, practice: m.practice },
     phase: m.phase, paused: !!m.pausedAt, left: timeLeft(m, now), serverNow: now,
     winner: m.winner ? name(m.winner) : null,
     stage: s ? stageSummary(s) : null,
     duels,
     riddles: s?.kind === 'riddles' ? s.riddles!.map((r, i) => ({ title: r.title, solvedBy: s.solves!.filter((x) => x.riddle === i).length })) : [],
+    reaction: s?.reaction ? reactionView(s.reaction, null, name, now) : null,
+    goals: s?.rocket ? s.rocket.reduce((n, g) => n + g.kicks.filter((k) => k.outcome === 'goal').length, 0) : 0,
     leaderboard: leaderboard(m),
     teamCount: m.teams.length,
     hunt: m.phase === 'hunt' || m.phase === 'ended' ? m.teams.map((t) => ({ name: t.name, fragments: t.clues.length, ready: !!t.readyAt, jammed: t.jammedUntil > now, shield: t.shield })) : [],
     feed: m.log.slice(0, 6),
+  };
+}
+
+// Shareable results: standings, what happened in each game, and how the hunt unfolded.
+const HUNT_EVENTS = /BLACKOUT triggered|recovered|verified the number|jammed|shield|used Reveal|Winning call|earned|Round ended/;
+
+export function resultsView(m: Mission, now = Date.now()) {
+  const name = nameOf(m);
+  const games = [...m.stages, ...(m.stage ? [m.stage] : [])].sort((a, b) => a.number - b.number).map((s) => {
+    const lines: string[] = [];
+    if (s.kind === 'riddles') s.riddles!.forEach((r, i) => {
+      const solvers = s.solves!.filter((x) => x.riddle === i).sort((a, b) => a.at - b.at).map((x) => name(x.team));
+      lines.push(solvers.length ? `“${r.title}”: ${solvers[0]} first${solvers.length > 1 ? `, then ${solvers.slice(1).join(', ')}` : ''}` : `“${r.title}”: unsolved`);
+    });
+    for (const g of s.sea ?? []) lines.push(g.winner ? `${name(g.winner)} sank ${name(g.teams.find((x) => x !== g.winner)!)} in ${g.shots.length} shots` : `${name(g.teams[0])} vs ${name(g.teams[1])}: unfinished`);
+    for (const g of s.rocket ?? []) {
+      const [a, b] = g.teams;
+      lines.push(g.winner || g.draw ? `${name(a)} ${g.goals[a]}–${g.goals[b]} ${name(b)}${g.draw ? ' (draw)' : ''}` : `${name(a)} vs ${name(b)}: unfinished at ${g.goals[a]}–${g.goals[b]}`);
+    }
+    if (s.reaction) {
+      const v = reactionView(s.reaction, null, name, now);
+      const fastest = v.results.flatMap((r) => r.top).sort((a, b) => a.ms - b.ms)[0];
+      v.stagePoints.forEach((p) => lines.push(`${p.name}: ${p.points} pts`));
+      if (fastest) lines.push(`Fastest tap: ${fastest.name}, ${fastest.ms} ms`);
+    }
+    return { number: s.number, name: STAGE_NAMES[s.kind], kind: s.kind, live: s.status === 'live', lines };
+  });
+  return {
+    event: { name: m.name, practice: m.practice, date: m.startedAt ?? m.createdAt },
+    phase: m.phase,
+    winner: m.winner ? name(m.winner) : null,
+    leaderboard: leaderboard(m),
+    games,
+    hunt: m.log.filter((l) => HUNT_EVENTS.test(l.text) && !l.text.startsWith('Organiser')).reverse(),
+    teams: m.teams.map((t) => ({ name: t.name, fragments: t.clues.length, ready: !!t.readyAt })),
   };
 }
