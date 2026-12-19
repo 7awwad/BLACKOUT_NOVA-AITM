@@ -7,8 +7,10 @@ export const REACTION_READY_MS = 4000;   // countdown before the first round
 export const REACTION_CLOSE_MS = 3000;   // taps accepted for this long after green
 export const REACTION_BREAK_MS = 3500;   // results shown before the next round
 export const REACTION_POINTS = [3, 2, 1];
-export const MIN_REACTION_MS = 100;      // faster than this isn't a human reaction
-export const CLOCK_SLACK_MS = 250;       // tolerance for phone clocks drifting from the server
+export const MIN_REACTION_MS = 130;      // faster than this isn't a human reaction: the tap is refused
+export const CLOCK_SLACK_MS = 250;       // tolerance for phone clocks drifting from the server (round start only)
+/** The most a phone's own reading may undercut what the server saw: clock error plus upload time. */
+export const NETWORK_ALLOWANCE_MS = 250;
 export const DECOY_MS = 650;
 
 export function newReactionGame(start: number, rounds: number, random: () => number): ReactionGame {
@@ -45,16 +47,23 @@ export function reactionTap(g: ReactionGame, teamId: string, round: unknown, ms:
   if (now < r.start - CLOCK_SLACK_MS) return { error: 'That round hasn’t started.' };
   if (now > r.closeAt + 1500 || r.scored) return { error: 'Too late: that round has closed.' };
   if (r.taps.some((t) => t.team === teamId)) return { error: 'Your team already tapped this round.' };
-  // A tap before the light (by the server's clock or the phone's own judgement) is a false start.
-  if (early === true || now < r.goAt - CLOCK_SLACK_MS) {
+  // A tap the server receives before green is a false start. A human tap can't reach the
+  // server before the light: it takes a reaction plus the upload. Only round starts get clock slack.
+  if (early === true || now < r.goAt) {
     r.taps.push({ team: teamId, ms: null, at: now });
     return { message: 'False start! You tapped before green.' };
   }
-  let reaction = Math.round(Number(ms));
-  if (!Number.isFinite(reaction)) reaction = now - r.goAt;
-  // The phone can't claim a reaction faster than humanly possible, or faster than the time that has passed.
-  reaction = Math.max(MIN_REACTION_MS, reaction, now - r.goAt - 1500);
-  r.taps.push({ team: teamId, ms: Math.min(reaction, REACTION_CLOSE_MS + 1500), at: now });
+  const elapsed = now - r.goAt;               // what the server saw, never faked
+  let claimed = Math.round(Number(ms));
+  if (!Number.isFinite(claimed)) claimed = elapsed;
+  // The phone's reading is trusted only within the network allowance of the server's own timing,
+  // so a phone can't claim to be faster than it actually was by more than the upload could explain.
+  const reaction = Math.min(Math.max(claimed, elapsed - NETWORK_ALLOWANCE_MS), REACTION_CLOSE_MS + 1500);
+  if (reaction < MIN_REACTION_MS) {
+    r.taps.push({ team: teamId, ms: null, at: now });
+    return { message: `Too fast to be a real reaction (${Math.max(0, reaction)} ms). No points this round.` };
+  }
+  r.taps.push({ team: teamId, ms: reaction, at: now });
   return { message: `${reaction} ms` };
 }
 

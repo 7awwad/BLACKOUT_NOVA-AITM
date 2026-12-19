@@ -79,7 +79,7 @@ export default function ResultsPage({ params }: { params: Promise<{ pin: string 
           </section>
         )}
       </main>
-      <footer className="wrap foot small dim no-print"><span>BLACKOUT, round two.</span><Link href="/host">Host your own event</Link></footer>
+      <footer className="wrap foot small dim no-print"><span>BLACKOUT, round two. Anyone with this link can see these results for 7 days.</span><Link href="/host">Host your own event</Link></footer>
     </div>
   );
 }

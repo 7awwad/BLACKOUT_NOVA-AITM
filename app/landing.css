@@ -27,7 +27,8 @@
 .steps li p { color: var(--dim); }
 
 .games { padding: clamp(40px, 6vw, 72px) 0; }
-.game-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 26px; }
+.game-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-top: 26px; }
+@media (max-width: 1100px) and (min-width: 861px) { .game-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .game-grid article { display: grid; gap: 10px; align-content: start; }
 .game-art { width: 100%; height: auto; border-radius: var(--r-md); }
 

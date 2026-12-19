@@ -22,7 +22,9 @@ The screen has a **Turn sound on** button (browsers need one click before a page
 
 ### Live updates
 
-Every desk, phone and screen checks a tiny version number about every 0.6 seconds and only downloads the full state when it changed, so a game switch reaches every phone in under a second without a websocket service. Hidden tabs check five times less often.
+Every desk, phone and screen checks a tiny version number about once a second and only downloads the full state when it changed, so a game switch reaches every phone in about a second without a websocket service. Hidden tabs check five times less often, and nothing polls once the event has ended. Each server instance shares one version read across all the phones it serves for 0.4 seconds, which keeps database commands low.
+
+For an event with many phones, move Upstash from the free plan (500,000 commands a month) to pay-as-you-go before the day.
 
 ## Mini games
 
@@ -35,7 +37,7 @@ Every desk, phone and screen checks a tiny version number about every 0.6 second
 
 Rocket Shootout runs one deterministic simulation on the server when both teams have chosen. Every phone replays the same kick by running the same code. A turn that times out after 30 seconds is played with safe defaults, so a duel never stalls.
 
-The Reaction round’s timing is set by the server, so every phone and the big screen turn green together. Each phone times its own tap from the moment it showed green, and the server rejects taps before green (a false start scores nothing for that round), anything faster than 100 ms, and times that don’t fit when the tap arrived.
+The Reaction round’s timing is set by the server, so every phone and the big screen turn green together. Each phone times its own tap from the moment it showed green, but the server only accepts that reading within 250 ms of what it saw itself. Taps that reach the server before green are false starts, and anything faster than 130 ms is refused as too fast; neither scores for that round.
 
 ## Abilities
 
@@ -66,8 +68,16 @@ Requires Node.js 22.18 or newer.
 ```sh
 npm install
 npm run dev      # http://localhost:3000, uses an in-memory store
-npm test         # game rules
+npm test         # game rules, including the QA regression tests
 npm run typecheck
+```
+
+Browser regression checks for every bug from the December 2026 QA audit (BO-01 to BO-28) run against a production build:
+
+```sh
+npm run build && npx next start -p 3100
+npm i --no-save axe-core          # for the contrast check
+npm run test:e2e                  # needs Python Playwright and Chrome (CHROME_PATH)
 ```
 
 ## Deploying to Vercel

@@ -20,6 +20,16 @@ const NAMES = ['card 1', 'card 2', 'card 3'];
 export default function Hunt({ team, phone, rivals, practice, practiceTokens, jamLeft, closed, act }: Props) {
   const [scanning, setScanning] = useState(false);
   const [parts, setParts] = useState(['', '', '']);
+  const spread = (from: number, digits: string, el: HTMLInputElement) => {
+    const lens = [3, 3, 4];
+    const next = [...parts];
+    let rest = digits;
+    for (let n = from; n < 3 && rest; n++) { next[n] = rest.slice(0, lens[n]); rest = rest.slice(lens[n]); }
+    setParts(next);
+    const boxes = el.parentElement?.querySelectorAll('input');
+    const last = Math.min(2, from + next.slice(from).filter(Boolean).length - 1);
+    (boxes?.[last] as HTMLInputElement | undefined)?.focus();
+  };
   const [jamTarget, setJamTarget] = useState('');
   const jammed = jamLeft > 0;
   const have = team.clues.length;
@@ -83,9 +93,21 @@ export default function Hunt({ team, phone, rivals, practice, practiceTokens, ja
           <span className="field"><span>Put the fragments in order</span></span>
           <div className="decoder-boxes">
             {[3, 3, 4].map((len, i) => (
-              <input key={i} className="input num" inputMode="numeric" maxLength={len} placeholder={'•'.repeat(len)} aria-label={`Digits ${i + 1}`}
+              <input key={i} className="input num" inputMode="numeric" maxLength={len} placeholder={'•'.repeat(len)} aria-label={`Digits ${i + 1} of 3, ${len} digits`}
                 value={parts[i]} disabled={blocked || have < 3}
-                onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, len); setParts((p) => p.map((x, n) => (n === i ? v : x))); if (v.length === len) (e.target.nextElementSibling as HTMLInputElement | null)?.focus(); }} />
+                onPaste={(e) => {
+                  // A whole number pasted into any box fills the boxes from there on (BO-13).
+                  const digits = e.clipboardData.getData('text').replace(/\D/g, '');
+                  if (digits.length <= len) return;
+                  e.preventDefault();
+                  spread(i, digits, e.currentTarget);
+                }}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\D/g, '');
+                  if (v.length > len) { spread(i, v, e.target); return; }
+                  setParts((p) => p.map((x, n) => (n === i ? v : x)));
+                  if (v.length === len) (e.target.nextElementSibling as HTMLInputElement | null)?.focus();
+                }} />
             ))}
           </div>
           <button className="btn wide" disabled={blocked || have < 3 || number.length !== 10}>{have < 3 ? `Find ${3 - have} more fragment${3 - have > 1 ? 's' : ''} first` : 'Verify the number'}</button>

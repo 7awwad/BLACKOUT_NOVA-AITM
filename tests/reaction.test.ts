@@ -41,11 +41,11 @@ test('reaction scoring: fastest valid taps get 3/2/1, false starts and decoys sc
   ok(playerAction(m, teams[3], 'react', { round: 0, ms: 0, early: true }, r.goAt + 50));
   ok(playerAction(m, teams[0], 'react', { round: 0, ms: 240 }, r.goAt + 300));
   ok(playerAction(m, teams[1], 'react', { round: 0, ms: 180 }, r.goAt + 260));
-  ok(playerAction(m, teams[2], 'react', { round: 0, ms: 20 }, r.goAt + 400));      // clamped to 100 ms
+  ok(playerAction(m, teams[2], 'react', { round: 0, ms: 160 }, r.goAt + 400));     // fastest real tap
   assert.match(String((playerAction(m, teams[0], 'react', { round: 0, ms: 200 }, r.goAt + 500) as { error: string }).error), /already tapped/);
   // A phone can't claim 150 ms when 4 s have passed on the server.
   ok(playerAction(m, teams[0], 'react', { round: 1, ms: 150 }, m.stage!.reaction!.rounds[1].goAt + 4000));
-  assert.equal(m.stage!.reaction!.rounds[1].taps[0].ms, 2500);
+  assert.equal(m.stage!.reaction!.rounds[1].taps[0].ms, 3750, 'capped at the close plus grace, never the claim');
   assert.equal(advance(m, r.closeAt + 1000), false, 'not scored until the grace period ends');
   assert.equal(advance(m, r.closeAt + 1600), true);
   assert.deepEqual(teams.map((t) => t.points), [1, 2, 3, 0, 0]);
@@ -53,6 +53,22 @@ test('reaction scoring: fastest valid taps get 3/2/1, false starts and decoys sc
   assert.ok(v.game?.kind === 'reaction');
   assert.equal(v.game.reaction.results[0].you, 'false');
   assert.deepEqual(v.game.reaction.results[0].top.map((x) => x.name), ['T2', 'T1', 'T0']);
+});
+
+test('reaction: a faked reaction time cannot win (BO-02)', () => {
+  const { m, teams, now } = setup(3);
+  ok(hostAction(m, 'stage', { kind: 'reaction', rounds: 3 }, now));
+  const r = m.stage!.reaction!.rounds[0];
+  // A script claims 20 ms: refused, not rounded up to the minimum.
+  const cheat = playerAction(m, teams[0], 'react', { round: 0, ms: 20 }, r.goAt + 350) as { message: string };
+  assert.match(cheat.message, /Too fast/);
+  // A script that fires just before green, inside the old clock slack, is a false start.
+  assert.match((playerAction(m, teams[1], 'react', { round: 0, ms: 150 }, r.goAt - 200) as { message: string }).message, /False start/);
+  // A phone claiming 150 ms that the server saw arrive after 700 ms is held to 450 ms.
+  ok(playerAction(m, teams[2], 'react', { round: 0, ms: 150 }, r.goAt + 700));
+  assert.equal(r.taps.find((t) => t.team === teams[2].id)!.ms, 450);
+  advance(m, r.closeAt + 1600);
+  assert.deepEqual(teams.map((t) => t.points), [0, 0, 3], 'only the honest-looking tap scores');
 });
 
 test('reaction: pause shifts the timeline; ending early scores only closed rounds', () => {

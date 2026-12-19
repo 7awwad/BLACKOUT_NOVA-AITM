@@ -18,6 +18,8 @@ export type Team = {
   jammedUntil: number;     // epoch ms; scanning and decoding are blocked until then
   lastTry: number;
   hints: number;
+  /** Hint points owed when the hint was taken at 0 points; paid from the next riddle solve. */
+  hintDebt?: number;
 };
 
 export type Riddle = { title: string; question: string; hint: string; answer: string };
@@ -69,6 +71,8 @@ export type Stage = {
   endedAt: number | null;
   riddles?: Riddle[];
   solves?: { team: string; riddle: number; at: number }[];
+  /** Hints taken, one entry per team and riddle, so every phone of the team sees it and pays once. */
+  hinted?: { team: string; riddle: number }[];
   sea?: SeaDuel[];
   rocket?: RocketDuel[];
   reaction?: ReactionGame;
@@ -83,6 +87,8 @@ export type Mission = {
   phone: string;
   practice: boolean;
   hostKeyHash: string;
+  finishedAt?: number | null; // when the round ended; the clock stops here (BO-18)
+  removedTokens?: string[]; // device tokens of removed teams, so their phones can be told why
   cohostKeyHash?: string | null; // a helper's desk key: can confirm calls and adjust points, can't end the round
   createdAt: number;
   phase: 'lobby' | 'games' | 'hunt' | 'ended';

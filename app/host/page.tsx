@@ -11,6 +11,7 @@ export default function HostHome() {
   const { toasts, push, dismiss } = useToasts();
   const [events, setEvents] = useState<HostedEvent[]>([]);
   const [form, setForm] = useState({ name: 'BLACKOUT Round 2', phone: '', duration: '60' });
+  const phoneOk = /^[6-9]\d{9}$/.test(form.phone);
   const [busy, setBusy] = useState(false);
   useEffect(() => setEvents(hostedEvents.all()), []);
 
@@ -40,7 +41,9 @@ export default function HostHome() {
           </label>
           <div className="two">
             <label className="field"><span>Coordinator’s mobile <span className="hint">The number teams must call</span></span>
-              <input type="tel" inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit number" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
+              <input type="tel" inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit number" aria-describedby="phoneHelp" aria-invalid={!!form.phone && !phoneOk} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
+              {/* Say why Create event is greyed out (BO-23). */}
+              <span id="phoneHelp" className={`tiny ${form.phone && !phoneOk ? 'field-error' : 'dim'}`}>{form.phone && !phoneOk ? 'Enter a 10-digit Indian mobile number starting with 6, 7, 8 or 9.' : 'Needed for a real event, not for practice.'}</span>
             </label>
             <label className="field"><span>Round length <span className="hint">Minutes, games and hunt together</span></span>
               <input type="number" min={5} max={180} required value={form.duration} onChange={(e) => setForm({ ...form, duration: e.target.value })} />
@@ -48,7 +51,7 @@ export default function HostHome() {
           </div>
           <p className="small dim">Only you see the coordinator’s number. Teams see it after they rebuild it from the three QR cards.</p>
           <div className="row">
-            <button className="btn big" disabled={busy || !/^[6-9]\d{9}$/.test(form.phone)}>Create event</button>
+            <button className="btn big" disabled={busy || !phoneOk}>Create event</button>
             <button type="button" className="btn ghost" disabled={busy} onClick={() => create(true)}>Create a practice event</button>
           </div>
           <p className="tiny dim">A practice event uses a dummy number and adds scan buttons, so you can rehearse the whole round without printing anything.</p>

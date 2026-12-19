@@ -29,7 +29,7 @@ export default function ScreenPage({ params }: { params: Promise<{ pin: string }
     catch (e) { if (e instanceof ClientError && e.status === 404) setError(e.message); }
   }, [pin]);
   useEffect(() => { load(); }, [load]);
-  useLiveSync(s?.id, load, !error);
+  useLiveSync(s?.id, load, !error && s?.phase !== 'ended');
   useEffect(() => {
     setHost(location.host);
     QRCode.toDataURL(`${location.origin}/play?pin=${pin}`, { width: 400, margin: 1, color: { dark: '#0d141c', light: '#ece6d6' } }).then(setQr).catch(() => {});
@@ -69,6 +69,7 @@ export default function ScreenPage({ params }: { params: Promise<{ pin: string }
         <button type="button" className={`sound-toggle ${sound ? 'on' : ''}`} onClick={() => { if (sound) setSound(false); else setSound(enableSound()); }} aria-pressed={sound}>{sound ? 'Sound on' : 'Turn sound on'}</button>
       </header>
 
+      {s.paused && s.phase !== 'ended' && <div className="pause-overlay" role="status"><p className="display">Paused</p><p className="dim">The organiser stopped the clock.</p></div>}
       <main className="screen-main">
         <section className="screen-stage">
           {s.phase === 'lobby' && (

@@ -4,6 +4,7 @@
 // exists and falls back to jsQR everywhere else.
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
+import Modal from './Modal.tsx';
 
 export function tokenFromScan(raw: string) {
   const text = raw.trim();
@@ -79,8 +80,7 @@ export default function QrScanner({ onToken, onClose }: { onToken: (token: strin
   }, [onToken]);
 
   return (
-    <div className="scrim" role="dialog" aria-modal="true" aria-labelledby="scanTitle">
-      <div className="modal scanner">
+    <Modal onClose={onClose} labelledBy="scanTitle" className="scanner">
         <div className="spread"><h2 id="scanTitle">Scan a QR card</h2><button className="btn ghost small" type="button" onClick={onClose}>Close</button></div>
         {!error ? (
           <div className="viewfinder">
@@ -92,11 +92,10 @@ export default function QrScanner({ onToken, onClose }: { onToken: (token: strin
         <form className="row" onSubmit={(e) => { e.preventDefault(); const t = tokenFromScan(manual); if (t) onToken(t); }}>
           <label className="field" style={{ flex: 1 }}>
             <span>Or type the 6-character code under the QR</span>
-            <input className="input code-input" maxLength={6} autoComplete="off" autoCapitalize="characters" value={manual} onChange={(e) => setManual(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+            <input className="input code-input" maxLength={12} autoComplete="off" autoCapitalize="characters" spellCheck={false} value={manual} onChange={(e) => setManual(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))} />
           </label>
           <button className="btn" style={{ alignSelf: 'end' }} disabled={manual.length !== 6}>Recover</button>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

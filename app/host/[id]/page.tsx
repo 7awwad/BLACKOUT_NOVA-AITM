@@ -6,6 +6,7 @@ import { api, ClientError, formatClock, hostedEvents, useCountdown, useLiveSync,
 import type { hostView } from '@/lib/rules/mission.ts';
 import type { Riddle, StageKind } from '@/lib/rules/types.ts';
 import Toasts from '@/components/Toasts.tsx';
+import Modal from '@/components/Modal.tsx';
 import Leaderboard from '@/components/Leaderboard.tsx';
 import '../../desk.css';
 import '../../game.css';
@@ -19,14 +20,33 @@ const AWARDS: Record<number, string> = { 1: 'Reveal + Jam', 2: 'Jam + Shield', 3
 export default function DeskPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [key, setKey] = useState<string | null | undefined>(undefined);
+  const [notice, setNotice] = useState('');
   useEffect(() => {
-    const fromHash = new URLSearchParams(location.hash.slice(1)).get('key');
-    const saved = hostedEvents.get(id);
-    if (fromHash) {
-      hostedEvents.save({ id, pin: saved?.pin ?? '', name: saved?.name ?? 'Event', key: fromHash, createdAt: saved?.createdAt ?? Date.now() });
+    let stop = false;
+    const roleOf = async (k: string) => {
+      try { return (await api<{ role: 'host' | 'cohost' }>('/api/events/' + id, { headers: { 'x-host-key': k } })).role; } catch { return null; }
+    };
+    const open = async () => {
+      const fromHash = new URLSearchParams(location.hash.slice(1)).get('key');
+      const saved = hostedEvents.get(id);
+      if (!fromHash) { if (!stop) setKey(saved?.key ?? null); return; }
       history.replaceState(null, '', location.pathname);
-      setKey(fromHash);
-    } else setKey(saved?.key ?? null);
+      const role = await roleOf(fromHash);
+      // Never let a co-host link replace the organiser's own key on this device (BO-03).
+      if (role === 'cohost' && saved?.key && saved.key !== fromHash && (await roleOf(saved.key)) === 'host') {
+        if (stop) return;
+        setNotice('This device already has the organiser desk, so it stays the organiser desk. Open the co-host link on your helper’s phone instead.');
+        setKey(saved.key);
+        return;
+      }
+      hostedEvents.save({ id, pin: saved?.pin ?? '', name: saved?.name ?? 'Event', key: fromHash, role: role ?? undefined, createdAt: saved?.createdAt ?? Date.now() });
+      if (!stop) setKey(fromHash);
+    };
+    open();
+    // Pasting a desk link while already on this page only changes the hash (BO-26).
+    const onHash = () => { if (location.hash.includes('key=')) { setKey(undefined); open(); } };
+    window.addEventListener('hashchange', onHash);
+    return () => { stop = true; window.removeEventListener('hashchange', onHash); };
   }, [id]);
   if (key === undefined) return <main className="center-screen"><p className="dim">Opening the desk…</p></main>;
   if (!key) return (
@@ -39,11 +59,12 @@ export default function DeskPage({ params }: { params: Promise<{ id: string }> }
       </div>
     </main>
   );
-  return <Desk id={id} hostKey={key} />;
+  return <Desk key={key} id={id} hostKey={key} notice={notice} />;
 }
 
-function Desk({ id, hostKey }: { id: string; hostKey: string }) {
+function Desk({ id, hostKey, notice }: { id: string; hostKey: string; notice: string }) {
   const { toasts, push, dismiss } = useToasts();
+  useEffect(() => { if (notice) push(notice, 'ok'); }, [notice, push]);
   const [m, setM] = useState<HostMission | null>(null);
   const [denied, setDenied] = useState('');
   const [offline, setOffline] = useState(false);
@@ -60,13 +81,14 @@ function Desk({ id, hostKey }: { id: string; hostKey: string }) {
       const r = await api<{ mission: HostMission; role: 'host' | 'cohost' }>('/api/events/' + id, { headers });
       setM(r.mission); setRole(r.role); setOffline(false);
       const saved = hostedEvents.get(id);
-      if (saved && (saved.pin !== r.mission.pin || saved.name !== r.mission.name)) hostedEvents.save({ ...saved, pin: r.mission.pin, name: (r.mission.practice ? 'Practice: ' : '') + r.mission.name });
+      const name = (r.mission.practice ? 'Practice: ' : '') + r.mission.name;
+      if (saved && saved.key === hostKey && (saved.pin !== r.mission.pin || saved.name !== name || saved.role !== r.role)) hostedEvents.save({ ...saved, pin: r.mission.pin, name, role: r.role });
     } catch (e) {
       if (e instanceof ClientError && (e.status === 403 || e.status === 404)) setDenied(e.message); else setOffline(true);
     }
-  }, [id, headers]);
+  }, [id, headers, hostKey]);
   useEffect(() => { load(); }, [load]);
-  useLiveSync(id, load, !denied);
+  useLiveSync(id, load, !denied && m?.phase !== 'ended');
 
   const act = useCallback(async (action: string, body: object = {}) => {
     setBusy(true);
@@ -120,7 +142,8 @@ function Desk({ id, hostKey }: { id: string; hostKey: string }) {
       <main className="wrap desk-main">
         {tab === 'run' && <Run m={m} act={act} busy={busy} joinUrl={joinUrl} origin={origin} cohost={role === 'cohost'} />}
         {tab === 'teams' && <Teams m={m} act={act} busy={busy} cohost={role === 'cohost'} />}
-        {tab === 'riddles' && role === 'host' && <RiddleEditor m={m} act={act} busy={busy} />}
+        {/* Kept mounted while hidden so unsaved edits survive switching tabs (BO-09). */}
+        {role === 'host' && <div hidden={tab !== 'riddles'}><RiddleEditor m={m} act={act} busy={busy} /></div>}
         {tab === 'cards' && <Cards m={m} origin={origin} />}
         {tab === 'log' && (
           <section className="panel">
@@ -136,7 +159,7 @@ function Desk({ id, hostKey }: { id: string; hostKey: string }) {
           <div className="link-row"><span><b>{role === 'host' ? 'This desk, on another device' : 'This co-host desk, on another device'}</b><span className="dim small">Keep this private. {role === 'host' ? 'Anyone with it can run your event.' : 'Anyone with it can confirm calls and change points.'}</span></span><button className="btn ghost small" onClick={() => copy(deskLink, 'Private desk link')}>Copy</button></div>
           {role === 'host' && (
             <div className="link-row">
-              <span><b>Co-host link</b><span className="dim small">{cohostLink ? 'Send this to your helper. It’s shown once; making a new one turns the old one off.' : m.hasCohost ? 'A co-host link is active.' : 'For a helper who confirms calls and keeps score, but can’t start games, trigger BLACKOUT or end the round.'}</span>{cohostLink && <code className="cohost-link">{cohostLink}</code>}</span>
+              <span><b>Co-host link</b><span className="dim small">{cohostLink ? 'Send this to your helper. It’s shown once; making a new one turns the old one off.' : m.hasCohost ? 'A co-host link is active.' : 'For a helper who confirms calls and keeps score, but can’t start games, trigger BLACKOUT or end the round.'}</span>{cohostLink && <code className="cohost-link" title="Use Copy to send it">{cohostLink.replace(/key=.*/, 'key=•••••• (hidden, use Copy)')}</code>}</span>
               <span className="row" style={{ gap: 6 }}>
                 {cohostLink && <button className="btn small" onClick={() => copy(cohostLink, 'Co-host link')}>Copy</button>}
                 <button className="btn ghost small" disabled={busy} onClick={() => act('cohost')}>{m.hasCohost ? 'New link' : 'Create'}</button>
@@ -200,8 +223,7 @@ function Run({ m, act, busy, joinUrl, origin, cohost }: { m: HostMission; act: A
       </aside>
 
       {confirmBlackout && (
-        <div className="scrim" onClick={() => setConfirmBlackout(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="boConfirm">
+        <Modal onClose={() => setConfirmBlackout(false)} role="alertdialog" labelledBy="boConfirm">
             <h2 id="boConfirm">Trigger BLACKOUT?</h2>
             <p className="dim">{m.stage ? `${GAME_NAMES[m.stage.kind]} will stop mid-game. ` : ''}Every team moves to the QR hunt. Abilities go out like this:</p>
             <ul className="award-preview">
@@ -211,22 +233,19 @@ function Run({ m, act, busy, joinUrl, origin, cohost }: { m: HostMission; act: A
             <p className="small dim">Make sure the three QR cards are hidden before you press it.</p>
             <div className="row">
               <button className="btn alarm" disabled={busy} onClick={async () => { if (await act('blackout')) setConfirmBlackout(false); }}>Cut the power</button>
-              <button className="btn ghost" onClick={() => setConfirmBlackout(false)}>Not yet</button>
+              <button className="btn ghost" data-autofocus onClick={() => setConfirmBlackout(false)}>Not yet</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
       {confirmEnd && (
-        <div className="scrim" onClick={() => setConfirmEnd(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="endConfirm">
+        <Modal onClose={() => setConfirmEnd(false)} role="alertdialog" labelledBy="endConfirm">
             <h2 id="endConfirm">End the round?</h2>
             <p className="dim">Every screen stops and shows the final leaderboard. No team is named the winner. This can’t be undone.</p>
             <div className="row">
               <button className="btn alarm" disabled={busy} onClick={async () => { if (await act('end')) setConfirmEnd(false); }}>End the round</button>
-              <button className="btn ghost" onClick={() => setConfirmEnd(false)}>Keep playing</button>
+              <button className="btn ghost" data-autofocus onClick={() => setConfirmEnd(false)}>Keep playing</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
@@ -410,15 +429,15 @@ function HuntDesk({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
       </div>
       <p className="dim small">When a team calls, check your call log. Confirm the first team that called with the right team name. Only teams that verified the number can be confirmed.</p>
       <div className="table-scroll">
-        <table className="desk-table">
+        <table className="desk-table hunt-table">
           <thead><tr><th>Team</th><th>Fragments</th><th>Abilities</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
           <tbody>{m.leaderboard.map((r) => {
             const t = m.teams.find((x) => x.id === r.id)!;
             return (
               <tr key={t.id} className={m.winner === t.id ? 'win-row' : ''}>
-                <td><b>{t.name}</b><span className="tiny dim block">#{r.rank}, {t.points} pts</span></td>
-                <td><span className="frag-dots">{[0, 1, 2].map((i) => <i key={i} className={i < t.clues.length ? 'on' : ''} />)}</span></td>
-                <td className="ability-cell">
+                <td data-label="Team"><b>{t.name}</b><span className="tiny dim block">#{r.rank}, {t.points} pts</span></td>
+                <td data-label="Fragments"><span className="frag-dots">{[0, 1, 2].map((i) => <i key={i} className={i < t.clues.length ? 'on' : ''} />)}</span></td>
+                <td className="ability-cell" data-label="Abilities">
                   {(['reveal', 'jam', 'shield'] as const).map((k) => (
                     <span key={k} className="ab">
                       {k} {t.abilities[k]}
@@ -427,24 +446,22 @@ function HuntDesk({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
                   ))}
                   {t.shield && <span className="tag signal tiny">Shield up</span>}
                 </td>
-                <td>{m.winner === t.id ? <span className="tag signal">Winner</span> : t.readyAt ? <span className="tag sodium">Has the number</span> : t.jammedFor > 0 ? <span className="tag alarm">Jammed {t.jammedFor}s</span> : <span className="dim small">Hunting</span>}</td>
-                <td>{m.phase === 'hunt' && <button className="btn small signal" disabled={busy || !t.readyAt || !!m.winner} onClick={() => setConfirm(t.id)}>Confirm call</button>}</td>
+                <td data-label="Status">{m.winner === t.id ? <span className="tag signal">Winner</span> : t.readyAt ? <span className="tag sodium">Has the number</span> : t.jammedFor > 0 ? <span className="tag alarm">Jammed {t.jammedFor}s</span> : <span className="dim small">Hunting</span>}</td>
+                <td className="hunt-action">{m.phase === 'hunt' && <button className="btn small signal" aria-label={`Confirm ${t.name}’s call`} disabled={busy || !t.readyAt || !!m.winner} onClick={() => setConfirm(t.id)}>Confirm call</button>}</td>
               </tr>
             );
           })}</tbody>
         </table>
       </div>
       {team && (
-        <div className="scrim" onClick={() => setConfirm(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="winConfirm">
+        <Modal onClose={() => setConfirm(null)} role="alertdialog" labelledBy="winConfirm">
             <h2 id="winConfirm">Confirm {team.name}?</h2>
             <p className="dim">They become the winner of BLACKOUT, and every screen shows the result. This ends the round.</p>
             <div className="row">
               <button className="btn signal" disabled={busy} onClick={async () => { if (await act('winner', { teamId: team.id })) setConfirm(null); }}>Yes, {team.name} called first</button>
-              <button className="btn ghost" onClick={() => setConfirm(null)}>Go back</button>
+              <button className="btn ghost" data-autofocus onClick={() => setConfirm(null)}>Go back</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </section>
   );
@@ -452,6 +469,7 @@ function HuntDesk({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
 
 function Teams({ m, act, busy, cohost }: { m: HostMission; act: ActFn; busy: boolean; cohost: boolean }) {
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   return (
     <section className="panel stack">
       <h2>Teams</h2>
@@ -472,14 +490,24 @@ function Teams({ m, act, busy, cohost }: { m: HostMission; act: ActFn; busy: boo
                 <td className="display num team-code-cell">{t.rejoin}</td>
                 <td className="num">{t.devices}</td>
                 <td className="num">{t.points}</td>
-                <td className="row" style={{ justifyContent: 'flex-end' }}>
-                  {editing?.id !== t.id && <button className="btn ghost small" onClick={() => setEditing({ id: t.id, name: t.name })}>Rename</button>}
-                  {m.phase === 'lobby' && !cohost && <button className="btn ghost small" disabled={busy} onClick={() => act('remove', { teamId: t.id })}>Remove</button>}
-                </td>
+                <td><div className="row" style={{ justifyContent: 'flex-end' }}>
+                  {editing?.id !== t.id && <button className="btn ghost small" aria-label={`Rename ${t.name}`} onClick={() => setEditing({ id: t.id, name: t.name })}>Rename</button>}
+                  {m.phase === 'lobby' && !cohost && <button className="btn ghost small" aria-label={`Remove ${t.name}`} disabled={busy} onClick={() => setRemoving({ id: t.id, name: t.name })}>Remove</button>}
+                </div></td>
               </tr>
             ))}</tbody>
           </table>
         </div>
+      )}
+      {removing && (
+        <Modal onClose={() => setRemoving(null)} role="alertdialog" labelledBy="removeConfirm">
+          <h2 id="removeConfirm">Remove {removing.name}?</h2>
+          <p className="dim">Their phones go back to the join screen and are told the team was removed. They can join again as a new team while the lobby is open.</p>
+          <div className="row">
+            <button className="btn alarm" disabled={busy} onClick={async () => { if (await act('remove', { teamId: removing.id })) setRemoving(null); }}>Remove team</button>
+            <button className="btn ghost" data-autofocus onClick={() => setRemoving(null)}>Keep them</button>
+          </div>
+        </Modal>
       )}
     </section>
   );
@@ -488,12 +516,20 @@ function Teams({ m, act, busy, cohost }: { m: HostMission; act: ActFn; busy: boo
 function RiddleEditor({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
   const [draft, setDraft] = useState<Riddle[]>(() => structuredClone(m.riddles));
   const locked = m.stage?.kind === 'riddles';
-  const edit = (i: number, k: keyof Riddle, v: string) => setDraft((d) => d.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
+  const [dirty, setDirty] = useState(false);
+  const change = (fn: (d: Riddle[]) => Riddle[]) => { setDraft(fn); setDirty(true); };
+  const edit = (i: number, k: keyof Riddle, v: string) => change((d) => d.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   return (
     <section className="panel stack">
       <div className="spread"><h2>Riddles</h2><span className="tiny dim">Used the next time you start Riddle &amp; logic</span></div>
       {locked && <p className="callout small">A riddle game is running. Finish it before editing.</p>}
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); act('riddles', { riddles: draft }); }}>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await act('riddles', { riddles: draft })) setDirty(false); }}>
         {draft.map((r, i) => (
           <fieldset key={i} className="riddle-edit" disabled={locked || busy}>
             <legend>Riddle {i + 1}</legend>
@@ -501,14 +537,15 @@ function RiddleEditor({ m, act, busy }: { m: HostMission; act: ActFn; busy: bool
             <label className="field"><span>Question</span><textarea required rows={3} maxLength={1000} value={r.question} onChange={(e) => edit(i, 'question', e.target.value)} /></label>
             <div className="two">
               <label className="field"><span>Answer <span className="hint">Case, spaces and a leading “a” or “the” are ignored</span></span><input required maxLength={200} value={r.answer} onChange={(e) => edit(i, 'answer', e.target.value)} autoComplete="off" /></label>
-              <label className="field"><span>Hint <span className="hint">Costs the team 1 point</span></span><input required maxLength={200} value={r.hint} onChange={(e) => edit(i, 'hint', e.target.value)} /></label>
+              <label className="field"><span>Hint <span className="hint">Required. Costs the team 1 point</span></span><input required maxLength={200} value={r.hint} onChange={(e) => edit(i, 'hint', e.target.value)} /></label>
             </div>
-            {draft.length > 1 && <button type="button" className="linkish small" onClick={() => setDraft((d) => d.filter((_, n) => n !== i))}>Remove riddle {i + 1}</button>}
+            {draft.length > 1 && <button type="button" className="linkish small" onClick={() => change((d) => d.filter((_, n) => n !== i))}>Remove riddle {i + 1}</button>}
           </fieldset>
         ))}
         <div className="row">
-          {draft.length < 8 && <button type="button" className="btn ghost" disabled={locked} onClick={() => setDraft((d) => [...d, { title: '', question: '', answer: '', hint: '' }])}>Add a riddle</button>}
+          {draft.length < 8 && <button type="button" className="btn ghost" disabled={locked} onClick={() => change((d) => [...d, { title: '', question: '', answer: '', hint: '' }])}>Add a riddle</button>}
           <button className="btn" disabled={locked || busy}>Save riddles</button>
+          {dirty && <span className="small dim" role="status">Unsaved changes</span>}
         </div>
       </form>
     </section>

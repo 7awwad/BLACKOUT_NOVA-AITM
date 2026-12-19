@@ -9,7 +9,7 @@
   --rule: #2a3a4c;
   --paper: #ece6d6;
   --dim: #93a0ad;
-  --faint: #5f6d7b;
+  --faint: #8592a0; /* 4.8:1 or more on every panel (BO-16) */
   --sodium: #f4a62a;
   --sodium-deep: #c27d10;
   --sodium-glow: rgb(244 166 42 / 0.16);
@@ -71,7 +71,7 @@ p { margin: 0; }
 .btn:disabled { cursor: not-allowed; filter: grayscale(0.7) brightness(0.65); }
 .btn.ghost { background: transparent; color: var(--paper); box-shadow: inset 0 0 0 1px var(--rule); }
 .btn.ghost:hover { background: var(--panel-2); filter: none; }
-.btn.alarm { background: var(--alarm); color: #fff; box-shadow: inset 0 -3px 0 #a92a21; }
+.btn.alarm { background: #d63a2f; color: #fff; box-shadow: inset 0 -3px 0 #a92a21; } /* white text needs a deeper red for 4.5:1 (BO-16) */
 .btn.signal { background: var(--signal); color: #062019; box-shadow: inset 0 -3px 0 #2f8f7d; }
 .btn.small { padding: 9px 13px; font-size: 0.88rem; }
 .btn.big { padding: 18px 26px; font-size: 1.12rem; }
@@ -148,3 +148,9 @@ p { margin: 0; }
   body { background: #fff; color: #000; }
   .no-print { display: none !important; }
 }
+
+/* Fields focused by the browser (validation, Tab) stop below the sticky bars, not under them (BO-10). */
+html:has(.desk-bar) { scroll-padding-top: 132px; }
+html:has(.term-bar) { scroll-padding-top: 80px; }
+@media (max-width: 600px) { html:has(.desk-bar) { scroll-padding-top: 190px; } }
+.field-error { color: #ff8a80; }

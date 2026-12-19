@@ -5,7 +5,8 @@ import type { Mission } from '../rules/types.ts';
 import { getStore, type Store } from './store.ts';
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
 export function json(data: unknown, status = 200) {
@@ -60,15 +61,45 @@ export async function load(id: string) {
   return row;
 }
 
-/** Applies a change with optimistic concurrency, retrying on conflicts. */
-export async function mutate<T>(id: string, change: (m: Mission) => T): Promise<{ mission: Mission; result: T }> {
+/** Applies a change with optimistic concurrency, retrying on conflicts. `first` reuses a row the caller just loaded. */
+export async function mutate<T>(id: string, change: (m: Mission) => T, first?: { mission: Mission; version: number }): Promise<{ mission: Mission; result: T }> {
   for (let attempt = 0; attempt < 10; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, 15 + Math.random() * 40 * attempt));
-    const { mission, version } = await load(id);
+    const { mission, version } = attempt === 0 && first ? first : await load(id);
     const result = change(mission);
     const err = result as { error?: string; status?: number };
     if (err && typeof err === 'object' && err.error) throw new ApiError(err.status ?? 400, err.error);
-    if (await store().save(id, version, mission)) return { mission, result };
+    if (await store().save(id, version, mission)) { remember('v:' + id, version + 1, VERSION_TTL_MS); return { mission, result }; }
   }
   throw new ApiError(409, 'Lots of moves at once. Try again.');
+}
+
+// ---------- per-instance memory (no database commands) ----------
+// Vercel reuses a warm instance for many requests at once, so a short-lived memo here
+// lets dozens of phones share one database read (BO-04). Each instance keeps its own copy.
+export const VERSION_TTL_MS = 400;
+const memo = new Map<string, { value: unknown; until: number }>();
+
+export function remember(key: string, value: unknown, ttlMs: number) {
+  if (memo.size > 2000) memo.clear();
+  memo.set(key, { value, until: Date.now() + ttlMs });
+}
+
+export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key);
+  if (hit && hit.until > Date.now()) return hit.value as T;
+  const value = await fn();
+  if (value !== null && value !== undefined) remember(key, value, ttlMs);
+  return value;
+}
+
+const hits = new Map<string, { n: number; until: number }>();
+/** A free, approximate rate limit per instance: enough to stop a script hammering one endpoint (BO-14). */
+export function localLimit(key: string, max: number, windowMs: number, message = 'Too many requests. Wait a minute and try again.') {
+  const now = Date.now();
+  if (hits.size > 5000) hits.clear();
+  const h = hits.get(key);
+  if (!h || h.until < now) { hits.set(key, { n: 1, until: now + windowMs }); return; }
+  h.n += 1;
+  if (h.n > max) throw new ApiError(429, message);
 }

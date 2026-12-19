@@ -43,7 +43,7 @@ export function StageIntro({ name, number, onDone, opponent }: { name: string; n
 
 export function PausedOverlay() {
   return (
-    <div className="paused" role="status">
+    <div className="pause-overlay" role="status">
       <p className="display">Paused</p>
       <p className="dim">The organiser stopped the clock. Hold tight.</p>
     </div>

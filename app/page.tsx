@@ -33,7 +33,7 @@ export default function Home() {
             </li>
             <li>
               <h3>Win mini games</h3>
-              <p>The organiser runs Riddle &amp; logic, Sea Battle or Rocket Shootout, and chooses who plays whom. Every win climbs the leaderboard.</p>
+              <p>The organiser runs Riddle &amp; logic, Sea Battle, Rocket Shootout or the Reaction round, and chooses who plays whom. Every win climbs the leaderboard.</p>
             </li>
             <li>
               <h3>BLACKOUT</h3>
@@ -47,7 +47,7 @@ export default function Home() {
         </section>
 
         <section className="wrap games" aria-labelledby="gamesTitle">
-          <h2 id="gamesTitle">Three mini games</h2>
+          <h2 id="gamesTitle">Four mini games</h2>
           <div className="game-grid">
             <article>
               <svg viewBox="0 0 120 80" aria-hidden="true" className="game-art">
@@ -80,6 +80,17 @@ export default function Home() {
               </svg>
               <h3>Rocket Shootout</h3>
               <p className="dim">Car-football penalties. Aim and boost your shot, or read the striker and dive. Best of five kicks.</p>
+            </article>
+            <article>
+              <svg viewBox="0 0 120 80" aria-hidden="true" className="game-art">
+                <rect width="120" height="80" rx="6" fill="#152230" />
+                <circle cx="60" cy="40" r="24" fill="#0d141c" stroke="#24364a" strokeWidth="3" />
+                <circle cx="60" cy="40" r="17" fill="#4ade80" />
+                <circle cx="22" cy="40" r="5" fill="#ef4b3f" opacity="0.5" />
+                <circle cx="98" cy="40" r="5" fill="#2a3a4c" />
+              </svg>
+              <h3>Reaction round</h3>
+              <p className="dim">Every team at once. Tap when the light turns green, not on the red flash. The fastest three score each round.</p>
             </article>
           </div>
         </section>

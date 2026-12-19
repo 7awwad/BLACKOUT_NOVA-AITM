@@ -1,12 +1,12 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SEA_SHIPS, SEA_SIZE, randomFleet, type SeaView } from '@/lib/rules/sea.ts';
 
 const coord = (cell: number) => String.fromCharCode(65 + Math.floor(cell / SEA_SIZE)) + (cell % SEA_SIZE + 1);
 
 type Shot = { cell: number; hit: boolean; sunk: boolean };
-function Board({ fleet, shots, onCell, disabled, target, preview = [], badPreview, onHover, label, fresh }: {
-  fleet?: number[][] | null; shots: Shot[]; onCell?: (c: number) => void; disabled?: boolean; target?: number | null;
+function Board({ fleet, shots, onCell, disabled, target, preview = [], badPreview, onHover, label, fresh, enemy }: {
+  enemy?: boolean; fleet?: number[][] | null; shots: Shot[]; onCell?: (c: number) => void; disabled?: boolean; target?: number | null;
   preview?: number[]; badPreview?: boolean; onHover?: (c: number | null) => void; label: string; fresh?: number | null;
 }) {
   const ships = new Set(fleet?.flat() ?? []);
@@ -22,7 +22,7 @@ function Board({ fleet, shots, onCell, disabled, target, preview = [], badPrevie
             const shot = shots.find((s) => s.cell === cell);
             const cls = ['cell', ships.has(cell) && 'ship', shot && (shot.hit ? 'hit' : 'miss'), shot?.sunk && 'sunk', target === cell && 'target',
               preview.includes(cell) && (badPreview ? 'bad' : 'preview'), fresh === cell && 'fresh'].filter(Boolean).join(' ');
-            const status = shot ? (shot.hit ? (shot.sunk ? 'hit, ship sunk' : 'hit') : 'miss') : ships.has(cell) ? 'your ship' : 'water';
+            const status = shot ? (shot.hit ? (shot.sunk ? 'hit, ship sunk' : 'hit') : 'miss') : ships.has(cell) ? 'your ship' : enemy ? 'not fired at' : 'water';
             return (
               <button type="button" role="gridcell" key={cell} className={cls} disabled={disabled || !onCell || !!shot}
                 aria-label={`${coord(cell)}, ${status}${target === cell ? ', targeted' : ''}`}
@@ -41,6 +41,8 @@ export default function SeaBattle({ view, act, disabled }: { view: SeaView | nul
   const [vertical, setVertical] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [target, setTarget] = useState<number | null>(null);
+  const [firing, setFiring] = useState(false); // one shot in flight at a time (BO-20)
+  const inFlight = useRef(false); // a double-click lands before the re-render, so guard with a ref too
   const draftKey = 'blackout:fleet:' + view?.id;
 
   useEffect(() => {
@@ -118,10 +120,11 @@ export default function SeaBattle({ view, act, disabled }: { view: SeaView | nul
         <div className="sea-combat">
           <div className="stack">
             <div className="spread"><h3>Their waters</h3><span className="small dim">{view.opponentRemaining} of 5 ships afloat</span></div>
-            <Board label="Their waters: choose a target" shots={view.shots} onCell={canFire ? setTarget : undefined} disabled={!canFire} target={target} fresh={myLast?.cell} />
+            <Board enemy label="Their waters: choose a target" shots={view.shots} onCell={canFire ? setTarget : undefined} disabled={!canFire} target={target} fresh={myLast?.cell} />
             <div className="fire-row">
               <span className="small">{target !== null ? <>Target <b className="display coord">{coord(target)}</b></> : myLast ? <>Last shot {coord(myLast.cell)}: <b>{myLast.sunk ? 'sunk' : myLast.hit ? 'hit' : 'miss'}</b></> : 'Pick a square'}</span>
-              <button type="button" className="btn" disabled={!canFire || target === null} onClick={() => target !== null && act('sea-fire', { cell: target })}>Fire</button>
+              {!view.winner && <button type="button" className="btn" disabled={!canFire || target === null || firing}
+                onClick={async () => { if (target === null || inFlight.current) return; inFlight.current = true; setFiring(true); try { await act('sea-fire', { cell: target }); } finally { setFiring(false); setTimeout(() => { inFlight.current = false; }, 600); } }}>Fire</button>}
             </div>
           </div>
           <div className="stack">

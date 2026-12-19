@@ -41,7 +41,7 @@ export const playerSession = {
   clear: () => { try { localStorage.removeItem(PLAYER_KEY); } catch { /* ignore */ } },
 };
 
-export type HostedEvent = { id: string; pin: string; name: string; key: string; createdAt: number };
+export type HostedEvent = { id: string; pin: string; name: string; key: string; createdAt: number; role?: 'host' | 'cohost' };
 export const hostedEvents = {
   all: () => read<HostedEvent[]>(HOST_KEY, []),
   get: (id: string) => read<HostedEvent[]>(HOST_KEY, []).find((e) => e.id === id) ?? null,
@@ -73,7 +73,7 @@ export function usePoll(fn: () => Promise<void>, ms: number, enabled = true) {
 // Near-instant updates without a push service: check a tiny version number
 // several times a second and fetch the full view only when it changes. A slower
 // safety refresh keeps server-run clocks (turn timeouts, round scoring) moving.
-export function useLiveSync(missionId: string | null | undefined, refresh: () => Promise<void>, enabled = true, opts = { check: 600, safety: 4000 }) {
+export function useLiveSync(missionId: string | null | undefined, refresh: () => Promise<void>, enabled = true, opts = { check: 1000, safety: 8000 }) {
   const saved = useRef(refresh);
   saved.current = refresh;
   useEffect(() => {

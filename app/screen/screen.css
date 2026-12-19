@@ -1,8 +1,9 @@
 .screen { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; padding: 2.2vh 3vw; gap: 2.5vh; font-size: clamp(16px, 1.3vw, 26px); }
 .screen-top { display: flex; align-items: center; gap: 2vw; }
 .screen-top .wordmark { font-size: 2.2em; }
-.screen-event { font-size: 1.15em; color: var(--dim); }
-.screen-join { margin-left: auto; font-size: 1.1em; color: var(--dim); }
+.screen-event { font-size: 1.15em; color: var(--dim); min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line, however long the name (BO-28) */
+.screen-join { margin-left: auto; font-size: 1.1em; color: var(--dim); white-space: nowrap; }
+.screen-top .clock, .sound-toggle { flex-shrink: 0; white-space: nowrap; }
 .screen-join b { color: var(--sodium); font: 800 1.35em/1 var(--display); letter-spacing: 0.06em; margin-left: 0.4em; }
 .screen-clock { font-size: 3.4em; }
 .screen-main { display: grid; grid-template-columns: minmax(0, 1fr) 28vw; gap: 3vw; align-items: start; }

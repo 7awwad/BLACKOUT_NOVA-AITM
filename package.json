@@ -8,9 +8,12 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "python3 tests/e2e/regression.py"
   },
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "dependencies": {
     "@upstash/redis": "^1.41.1",
     "jsqr": "^1.4.0",

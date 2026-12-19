@@ -115,3 +115,24 @@
 .cohost-bar { margin: 0; padding: 6px 0; text-align: center; font-size: 0.85rem; background: var(--signal-glow); color: var(--signal); }
 .cohost-link { display: block; margin-top: 6px; font-size: 0.78rem; word-break: break-all; color: var(--paper); }
 .rounds-field { max-width: 320px; }
+
+/* Phones: the run grid shrinks to the screen, and the hunt table becomes one card per team
+   with Confirm call on top, so a co-host on a phone can always reach it (BO-06). */
+@media (max-width: 980px) {
+  .run-grid, .host-grid { grid-template-columns: minmax(0, 1fr); }
+  .run-grid > *, .desk-main > * { min-width: 0; }
+}
+@media (max-width: 640px) {
+  .hunt-table thead { display: none; }
+  .hunt-table, .hunt-table tbody, .hunt-table tr, .hunt-table td { display: block; width: 100%; }
+  .hunt-table tr { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .hunt-table td { padding: 0; border: 0; }
+  .hunt-table td[data-label="Team"] { grid-column: 1; grid-row: 1; }
+  .hunt-table .hunt-action { grid-column: 2; grid-row: 1; align-self: start; }
+  .hunt-table td[data-label="Fragments"], .hunt-table td[data-label="Status"] { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+  .hunt-table td[data-label="Fragments"]::before, .hunt-table td[data-label="Status"]::before { content: attr(data-label); color: var(--dim); font-size: 0.8rem; min-width: 5.5em; }
+  .hunt-table .ability-cell { grid-column: 1 / -1; }
+  .link-row { flex-wrap: wrap; }
+  .link-row > span:first-child { flex: 1 1 100%; }
+}
+.adjust button, .ab button { min-width: 24px; min-height: 24px; }

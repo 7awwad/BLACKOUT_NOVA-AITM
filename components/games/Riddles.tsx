@@ -1,13 +1,12 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
-type Riddle = { title: string; question: string; solved: boolean; solvedBy: number };
+type Riddle = { title: string; question: string; solved: boolean; solvedBy: number; hint: string | null };
 
-export default function Riddles({ stageId, riddles, act, disabled }: { stageId: string; riddles: Riddle[]; act: (action: string, body?: object) => Promise<string | false>; disabled: boolean }) {
+export default function Riddles({ riddles, act, disabled }: { stageId?: string; riddles: Riddle[]; act: (action: string, body?: object) => Promise<string | false>; disabled: boolean }) {
   const [answers, setAnswers] = useState<Record<number, string>>({});
-  const [hints, setHints] = useState<Record<number, string>>({});
-  const hintKey = 'blackout:hints:' + stageId;
-  useEffect(() => { try { setHints(JSON.parse(sessionStorage.getItem(hintKey) || '{}')); } catch { /* ignore */ } }, [hintKey]);
+  // Hints come from the server, so every phone of the team sees the same ones (BO-08).
+  const hints = riddles.map((r) => r.hint);
   const [busy, setBusy] = useState<number | null>(null);
   const solved = riddles.filter((r) => r.solved).length;
 
@@ -15,11 +14,6 @@ export default function Riddles({ stageId, riddles, act, disabled }: { stageId: 
     setBusy(i);
     const res = await act(action, { index: i, answer: answers[i] ?? '' });
     if (res !== false && action === 'answer') setAnswers((a) => ({ ...a, [i]: '' }));
-    if (res !== false && action === 'hint') {
-      const next = { ...hints, [i]: res.replace(/^Hint:\s*/, '').replace(/\s*\(−\d+ pt\)$/, '') };
-      setHints(next);
-      try { sessionStorage.setItem(hintKey, JSON.stringify(next)); } catch { /* ignore */ }
-    }
     setBusy(null);
   };
 

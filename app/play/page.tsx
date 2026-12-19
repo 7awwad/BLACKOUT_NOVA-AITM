@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { api, ClientError, formatClock, playerSession, useCountdown, useLiveSync, useToasts, type PlayerSession } from '@/lib/client.ts';
 import type { playerView } from '@/lib/rules/mission.ts';
 import Toasts from '@/components/Toasts.tsx';
+import Modal from '@/components/Modal.tsx';
 import Leaderboard from '@/components/Leaderboard.tsx';
 import Riddles from '@/components/games/Riddles.tsx';
 import SeaBattle from '@/components/games/SeaBattle.tsx';
@@ -44,26 +45,29 @@ function Play() {
       const v = await api<View>('/api/play?m=' + session.missionId, { headers: { 'x-team-token': session.token } });
       setView(v); setOffline(false);
     } catch (e) {
-      if (e instanceof ClientError && (e.status === 401 || e.status === 404)) {
-        playerSession.clear(); setSession(null); setView(null); setStep(session.pin ? 'team' : 'pin');
-        push(e.message, 'error');
+      if (e instanceof ClientError && (e.status === 401 || e.status === 404 || e.status === 410)) {
+        // Keep the event's PIN in the address so the join form (with "My team already joined") opens, not an error (BO-22).
+        playerSession.clear(); setSession(null); setView(null);
+        if (e.status !== 404 && session.pin) { router.replace('/play?pin=' + session.pin); setStep('team'); }
+        else { router.replace('/play'); setStep('pin'); }
+        push(e.status === 401 ? 'This phone isn’t linked to a team in this event any more. If your team still exists, choose “My team already joined” and type its code.' : e.message, 'error');
       } else setOffline(true);
     }
-  }, [session, push]);
+  }, [session, push, router]);
 
   useEffect(() => { if (step === 'play' && session) load(); }, [step, session, load]);
-  useLiveSync(session?.missionId, load, step === 'play' && !!session);
+  // An ended event never changes again, so stop asking (BO-04).
+  useLiveSync(session?.missionId, load, step === 'play' && !!session && view?.phase !== 'ended');
 
   const act = useCallback(async (action: string, body: object = {}): Promise<string | false> => {
     if (!session) return false;
     try {
       const res = await api<{ view: View; message?: string }>('/api/play', { body: { m: session.missionId, action, ...body }, headers: { 'x-team-token': session.token } });
       setView(res.view);
-      if (res.message && action !== 'hint' && action !== 'react') push(res.message, 'ok');
+      if (res.message && !['hint', 'react', 'sea-deploy'].includes(action)) push(res.message, 'ok'); // the status line already says these (BO-25)
       return res.message ?? '';
     } catch (e) {
       push((e as Error).message, 'error');
-      if (e instanceof ClientError && e.status === 401) { playerSession.clear(); setSession(null); setStep('team'); }
       await load();
       return false;
     }
@@ -76,7 +80,7 @@ function Play() {
 
   if (step === 'loading') return <main className="center-screen"><p className="dim">Loading…</p></main>;
   if (step === 'pin') return <PinStep onPin={(p) => router.push('/play?pin=' + p + (clue ? '&clue=' + clue : ''))} />;
-  if (step === 'team') return <><TeamStep pin={pinParam} onJoined={joined} onBack={() => router.push('/play')} push={push} /><Toasts toasts={toasts} dismiss={dismiss} /></>;
+  if (step === 'team') return <><TeamStep key={pinParam} pin={pinParam} onJoined={joined} onBack={() => router.push('/play')} push={push} /><Toasts toasts={toasts} dismiss={dismiss} /></>;
   return <>
     {view && session ? <Terminal view={view} session={session} act={act} refresh={load} offline={offline} clue={clue} onLeave={() => { playerSession.clear(); setSession(null); setView(null); router.push('/'); }} />
       : <main className="center-screen"><p className="dim">Connecting to your team…</p></main>}
@@ -145,7 +149,7 @@ function TeamStep({ pin, onJoined, onBack, push }: { pin: string; onJoined: (s: 
             )}
           </> : (
             <label className="field"><span>Team code</span>
-              <input className="input code-input" required maxLength={5} autoCapitalize="characters" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="•••••" />
+              <input className="input code-input" required maxLength={10} autoCapitalize="characters" autoComplete="off" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))} placeholder="•••••" />
               <span className="hint">The 5-character code on your teammate’s screen, under the team name.</span>
             </label>
           )}
@@ -245,8 +249,7 @@ function Terminal({ view, session, act, refresh, offline, clue, onLeave }: { vie
       {intro && <StageIntro {...intro} onDone={() => setIntro(null)} />}
       {blackout && <BlackoutOverlay onDone={() => setBlackout(false)} awards={abilities ? `Your team earned: ${abilities}.` : null} />}
       {menu && (
-        <div className="scrim" onClick={() => setMenu(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="teamTitle">
+        <Modal onClose={() => setMenu(false)} labelledBy="teamTitle">
             <h2 id="teamTitle">{view.team.name}</h2>
             <p className="dim">{view.event.name}, PIN {view.event.pin}</p>
             <TeamCode code={view.team.rejoin} />
@@ -255,8 +258,7 @@ function Terminal({ view, session, act, refresh, offline, clue, onLeave }: { vie
               <button className="btn ghost small" type="button" onClick={onLeave}>Sign this phone out</button>
             </div>
             <p className="tiny dim">Signing out doesn’t remove your team. Rejoin any time with the PIN and team code.</p>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -77,7 +77,7 @@ export function createMission(input: { name: string; phone: string; duration: nu
 
 export function timeLeft(m: Mission, now = Date.now()) {
   if (m.startedAt === null) return m.duration * 60;
-  return Math.max(0, Math.ceil((m.duration * 60000 - ((m.pausedAt ?? now) - m.startedAt)) / 1000));
+  return Math.max(0, Math.ceil((m.duration * 60000 - ((m.pausedAt ?? m.finishedAt ?? now) - m.startedAt)) / 1000));
 }
 function closedReason(m: Mission, now: number): string | null {
   if (m.phase === 'lobby') return 'The organiser hasn’t started the round yet.';
@@ -141,7 +141,9 @@ export function hostAction(m: Mission, action: string, b: Record<string, unknown
     case 'remove': {
       if (m.phase !== 'lobby') return fail('Teams can only be removed before the round starts.');
       const t = team(b.teamId); if (!t) return fail('Team not found.', 404);
-      m.teams = m.teams.filter((x) => x !== t); log(m, `${t.name} removed`, now); return { message: `${t.name} removed.` };
+      m.teams = m.teams.filter((x) => x !== t);
+      m.removedTokens = [...(m.removedTokens ?? []), ...t.tokens].slice(-200);
+      log(m, `${t.name} removed`, now); return { message: `${t.name} removed.` };
     }
     case 'start': {
       if (m.phase !== 'lobby') return fail('The round has already started.');
@@ -201,13 +203,13 @@ export function hostAction(m: Mission, action: string, b: Record<string, unknown
       const t = team(b.teamId);
       if (!t?.readyAt) return fail('Only a team that has verified the number can win.');
       if (m.winner) return fail('A winner is already confirmed.');
-      m.winner = t.id; m.phase = 'ended'; if (m.stage) endStage(m, now);
+      m.winner = t.id; m.phase = 'ended'; m.finishedAt = now; if (m.stage) endStage(m, now);
       log(m, `Winning call confirmed: ${t.name}`, now); return { message: `${t.name} wins BLACKOUT.` };
     }
     case 'end': {
       if (m.phase === 'ended') return fail('The round has already finished.');
       if (m.stage) endStage(m, now);
-      m.phase = 'ended'; log(m, 'Round ended by the organiser', now); return { message: 'Round ended.' };
+      m.phase = 'ended'; m.finishedAt = now; log(m, 'Round ended by the organiser', now); return { message: 'Round ended.' };
     }
     default: return fail('Unknown organiser action.');
   }
@@ -237,7 +239,7 @@ function startStage(m: Mission, rawKind: unknown, rawPairs: unknown, now: number
   const previous = m.stage ? STAGE_NAMES[m.stage.kind] : null;
   if (m.stage) endStage(m, now);
   const stage: Stage = { id: crypto.randomUUID(), kind, number: m.stages.length + 1, status: 'live', startedAt: now, endedAt: null };
-  if (kind === 'riddles') { stage.riddles = structuredClone(m.riddles); stage.solves = []; }
+  if (kind === 'riddles') { stage.riddles = structuredClone(m.riddles); stage.solves = []; stage.hinted = []; }
   if (kind === 'sea') stage.sea = pairs.map(([a, b]) => newSeaDuel(crypto.randomUUID(), a, b, coin()));
   if (kind === 'rocket') stage.rocket = pairs.map(([a, b]) => newRocketDuel(crypto.randomUUID(), a, b, coin(), now, seed()));
   if (kind === 'reaction') stage.reaction = newReactionGame(now, rounds, seed);
@@ -316,19 +318,30 @@ export function playerAction(m: Mission, t: Team, action: string, b: Record<stri
     const i = Number(b.index); const r = s.riddles?.[i];
     if (!r) return fail('Unknown riddle.');
     if (s.solves!.some((x) => x.team === t.id && x.riddle === i)) return { message: 'Already solved.' };
-    if (now - t.lastTry < 2500) return fail('Wait a couple of seconds before trying again.', 429);
-    t.lastTry = now;
     if (action === 'hint') {
-      t.hints += 1; addPoints(t, -HINT_COST);
+      s.hinted ??= [];
+      // Already taken by this team on any phone: show it again for free (BO-08).
+      if (s.hinted.some((x) => x.team === t.id && x.riddle === i)) return { message: `Hint: ${r.hint}` };
+      s.hinted.push({ team: t.id, riddle: i });
+      t.hints += 1;
+      // At 0 points the cost is owed and taken from the next solve, never lost (BO-07).
+      const paid = Math.min(t.points, HINT_COST);
+      t.points -= paid; t.hintDebt = (t.hintDebt ?? 0) + HINT_COST - paid;
       log(m, `${t.name} used a hint on “${r.title}”`, now);
       return { message: `Hint: ${r.hint} (−${HINT_COST} pt)` };
     }
+    if (now - t.lastTry < 2500) return fail('Wait a couple of seconds before trying again.', 429);
+    t.lastTry = now;
     if (normaliseAnswer(b.answer) !== r.answer) return fail('Not quite. Try again.');
     const first = !s.solves!.some((x) => x.riddle === i);
     s.solves!.push({ team: t.id, riddle: i, at: now });
-    addPoints(t, RIDDLE_POINTS + (first ? FIRST_SOLVE_BONUS : 0));
+    let award = RIDDLE_POINTS + (first ? FIRST_SOLVE_BONUS : 0);
+    const owed = Math.min(t.hintDebt ?? 0, award);
+    award -= owed; t.hintDebt = (t.hintDebt ?? 0) - owed;
+    addPoints(t, award);
     log(m, `${t.name} solved “${r.title}”${first ? ' first' : ''}`, now);
-    return { message: first ? `Correct, and first! +${RIDDLE_POINTS + FIRST_SOLVE_BONUS} pts` : `Correct! +${RIDDLE_POINTS} pts` };
+    const pts = `+${award} pt${award === 1 ? '' : 's'}${owed ? ` after ${owed} hint point${owed === 1 ? '' : 's'}` : ''}`;
+    return { message: first ? `Correct, and first! ${pts}` : `Correct! ${pts}` };
   }
 
   if (s.kind === 'sea' && (action === 'sea-deploy' || action === 'sea-fire')) {
@@ -434,9 +447,9 @@ export function stageSummary(s: Stage): StageSummary { return { kind: s.kind, na
 export function playerView(m: Mission, t: Team, now = Date.now()) {
   const s = m.stage;
   const name = nameOf(m);
-  let game: null | { kind: 'riddles'; riddles: { title: string; question: string; solved: boolean; solvedBy: number }[] }
+  let game: null | { kind: 'riddles'; riddles: { title: string; question: string; solved: boolean; solvedBy: number; hint: string | null }[] }
     | { kind: 'sea'; sea: SeaView | null } | { kind: 'rocket'; rocket: RocketView | null } | { kind: 'reaction'; reaction: ReactionView } = null;
-  if (s?.kind === 'riddles') game = { kind: 'riddles', riddles: s.riddles!.map((r, i) => ({ title: r.title, question: r.question, solved: s.solves!.some((x) => x.team === t.id && x.riddle === i), solvedBy: s.solves!.filter((x) => x.riddle === i).length })) };
+  if (s?.kind === 'riddles') game = { kind: 'riddles', riddles: s.riddles!.map((r, i) => ({ title: r.title, question: r.question, solved: s.solves!.some((x) => x.team === t.id && x.riddle === i), solvedBy: s.solves!.filter((x) => x.riddle === i).length, hint: (s.hinted ?? []).some((x) => x.team === t.id && x.riddle === i) ? r.hint : null })) };
   if (s?.kind === 'sea') { const g = s.sea!.find((d) => d.teams.includes(t.id)); game = { kind: 'sea', sea: g ? seaView(g, t.id, name) : null }; }
   if (s?.kind === 'rocket') { const g = s.rocket!.find((d) => d.teams.includes(t.id)); game = { kind: 'rocket', rocket: g ? rocketView(g, t.id, name, now) : null }; }
   if (s?.kind === 'reaction') game = { kind: 'reaction', reaction: reactionView(s.reaction!, t.id, name, now) };
@@ -462,7 +475,7 @@ export function playerView(m: Mission, t: Team, now = Date.now()) {
 }
 
 export function hostView(m: Mission, now = Date.now()) {
-  const { hostKeyHash: _k, cohostKeyHash: _c, teams, ...rest } = m;
+  const { hostKeyHash: _k, cohostKeyHash: _c, removedTokens: _r, teams, ...rest } = m;
   return {
     ...rest,
     hasCohost: !!m.cohostKeyHash,
@@ -508,7 +521,7 @@ export function resultsView(m: Mission, now = Date.now()) {
       const solvers = s.solves!.filter((x) => x.riddle === i).sort((a, b) => a.at - b.at).map((x) => name(x.team));
       lines.push(solvers.length ? `“${r.title}”: ${solvers[0]} first${solvers.length > 1 ? `, then ${solvers.slice(1).join(', ')}` : ''}` : `“${r.title}”: unsolved`);
     });
-    for (const g of s.sea ?? []) lines.push(g.winner ? `${name(g.winner)} sank ${name(g.teams.find((x) => x !== g.winner)!)} in ${g.shots.length} shots` : `${name(g.teams[0])} vs ${name(g.teams[1])}: unfinished`);
+    for (const g of s.sea ?? []) lines.push(g.winner ? `${name(g.winner)} sank ${name(g.teams.find((x) => x !== g.winner)!)} in ${g.shots.filter((x) => x.by === g.winner).length} shots` : `${name(g.teams[0])} vs ${name(g.teams[1])}: unfinished`);
     for (const g of s.rocket ?? []) {
       const [a, b] = g.teams;
       lines.push(g.winner || g.draw ? `${name(a)} ${g.goals[a]}–${g.goals[b]} ${name(b)}${g.draw ? ' (draw)' : ''}` : `${name(a)} vs ${name(b)}: unfinished at ${g.goals[a]}–${g.goals[b]}`);
@@ -516,7 +529,7 @@ export function resultsView(m: Mission, now = Date.now()) {
     if (s.reaction) {
       const v = reactionView(s.reaction, null, name, now);
       const fastest = v.results.flatMap((r) => r.top).sort((a, b) => a.ms - b.ms)[0];
-      v.stagePoints.forEach((p) => lines.push(`${p.name}: ${p.points} pts`));
+      v.stagePoints.forEach((p) => lines.push(`${p.name}: ${p.points} pt${p.points === 1 ? '' : 's'}`));
       if (fastest) lines.push(`Fastest tap: ${fastest.name}, ${fastest.ms} ms`);
     }
     return { number: s.number, name: STAGE_NAMES[s.kind], kind: s.kind, live: s.status === 'live', lines };
