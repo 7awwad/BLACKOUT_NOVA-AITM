@@ -8,22 +8,29 @@ import Toasts from '@/components/Toasts.tsx';
 import '../desk.css';
 
 const LENGTHS = [30, 45, 60, 90];
+const MAX = 5;
 const PRACTICE = 'Practice: ';
 
 export default function HostHome() {
   const router = useRouter();
   const { toasts, push, dismiss } = useToasts();
   const [events, setEvents] = useState<HostedEvent[]>([]);
-  const [form, setForm] = useState({ name: 'BLACKOUT Event', phone: '', duration: '60' });
-  const phoneOk = /^[6-9]\d{9}$/.test(form.phone);
-  const phoneBad = !!form.phone && !phoneOk;
+  const [form, setForm] = useState({ name: 'BLACKOUT Event', duration: '60' });
+  const [count, setCount] = useState(3);
+  const [coords, setCoords] = useState(() => Array.from({ length: MAX }, () => ({ name: '', phone: '' })));
+  const active = coords.slice(0, count);
+  const valid = (p: string) => /^[6-9]\d{9}$/.test(p);
+  const dupes = active.map((c, i) => !!c.phone && active.findIndex((x) => x.phone === c.phone) !== i);
+  const phoneOk = active.every((c, i) => valid(c.phone) && !dupes[i]);
+  const firstBad = active.findIndex((c, i) => (!!c.phone && !valid(c.phone)) || dupes[i]);
+  const setCoord = (i: number, patch: Partial<{ name: string; phone: string }>) => setCoords(coords.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const [busy, setBusy] = useState(false);
   useEffect(() => setEvents(hostedEvents.all()), []);
 
   const create = async (practice: boolean) => {
     setBusy(true);
     try {
-      const r = await api<{ id: string; pin: string; hostKey: string }>('/api/events', { body: { ...form, duration: Number(form.duration), practice } });
+      const r = await api<{ id: string; pin: string; hostKey: string }>('/api/events', { body: { ...form, coordinators: active, duration: Number(form.duration), practice } });
       hostedEvents.save({ id: r.id, pin: r.pin, name: (practice ? PRACTICE : '') + form.name, key: r.hostKey, createdAt: Date.now() });
       router.push('/host/' + r.id);
     } catch (e) { push((e as Error).message, 'error'); setBusy(false); }
@@ -70,15 +77,37 @@ export default function HostHome() {
             </div>
           </fieldset>
 
-          <label className="field"><span>Coordinator’s mobile <span className="hint">The number teams must call</span></span>
-            <input type="tel" inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit number" aria-describedby="phoneHelp" aria-invalid={phoneBad} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
+          <fieldset className="field length-field">
+            <legend>Coordinators <span className="hint">The people teams call at the end</span></legend>
+            <div className="seg" role="radiogroup" aria-label="Number of coordinators">
+              {Array.from({ length: MAX }, (_, i) => i + 1).map((n) => (
+                <label key={n} className={n === count ? 'on' : ''}>
+                  <input type="radio" name="coords" value={n} checked={n === count} onChange={() => setCount(n)} />
+                  {n}
+                </label>
+              ))}
+            </div>
+            <div className="coord-rows">
+              {active.map((c, i) => {
+                const bad = (!!c.phone && !valid(c.phone)) || dupes[i];
+                return (
+                  <div className="coord-row" key={i}>
+                    <span className="coord-num" aria-hidden="true">{i + 1}</span>
+                    <input className="input" maxLength={24} placeholder={`Name (optional)`} aria-label={`Coordinator ${i + 1} name, optional`} value={c.name} onChange={(e) => setCoord(i, { name: e.target.value })} />
+                    <input className="input" type="tel" inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit mobile" aria-label={`Coordinator ${i + 1} mobile`} aria-describedby="phoneHelp" aria-invalid={bad} value={c.phone} onChange={(e) => setCoord(i, { phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
+                  </div>
+                );
+              })}
+            </div>
             {/* Say why Create event is greyed out (BO-23). */}
-            <span id="phoneHelp" className={`tiny ${phoneBad ? 'field-error' : 'dim'}`}>{phoneBad ? 'Enter a 10-digit Indian mobile number starting with 6, 7, 8 or 9.' : 'Only you see it. Teams find it by rebuilding it from the three QR cards.'}</span>
-          </label>
+            <span id="phoneHelp" className={`tiny ${firstBad >= 0 ? 'field-error' : 'dim'}`}>{firstBad >= 0
+              ? (dupes[firstBad] ? `Coordinator ${firstBad + 1} has the same number as another coordinator.` : `Coordinator ${firstBad + 1}: enter a 10-digit Indian mobile number starting with 6, 7, 8 or 9.`)
+              : count > 1 ? 'Teams are split evenly between the coordinators. Each team rebuilds and calls only its own coordinator’s number, so no phone line gets jammed.' : 'Only you see it. Teams find it by rebuilding it from the three QR cards.'}</span>
+          </fieldset>
 
           <div className="create-row">
             <button className="btn big" disabled={busy || !phoneOk}>Create event</button>
-            {!phoneOk && <span className="tiny dim">Add the coordinator’s number to create a real event.</span>}
+            {!phoneOk && <span className="tiny dim">{count > 1 ? 'Add every coordinator’s number to create a real event.' : 'Add the coordinator’s number to create a real event.'}</span>}
           </div>
 
           <div className="rehearse">
@@ -100,7 +129,7 @@ export default function HostHome() {
             <div className="sp-pin" aria-hidden="true">
               {Array.from({ length: 6 }, (_, i) => <span key={i} />)}
             </div>
-            <figcaption className="tiny dim">The big screen shows the PIN once you create the event. Teams join on their phones.</figcaption>
+            <figcaption className="tiny dim">The big screen shows the PIN once you create the event. Teams join on their phones{count > 1 ? `, and each one is given one of your ${count} coordinators to call` : ''}.</figcaption>
             <div className="sp-cards" aria-hidden="true">
               {['A', 'B', 'C'].map((c) => <span key={c}><i />{c}</span>)}
             </div>

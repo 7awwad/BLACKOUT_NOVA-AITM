@@ -12,6 +12,7 @@ import '../../desk.css';
 import '../../game.css';
 
 type HostMission = ReturnType<typeof hostView>;
+const ordinal = (n: number) => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] ?? 'th');
 type Tab = 'run' | 'teams' | 'riddles' | 'cards' | 'log';
 const GAME_NAMES: Record<StageKind, string> = { riddles: 'Riddle & logic', sea: 'Sea Battle', rocket: 'Rocket Shootout', reaction: 'Reaction round' };
 const DUELS: StageKind[] = ['sea', 'rocket'];
@@ -427,21 +428,36 @@ function LiveStage({ m, act, busy, cohost }: { m: HostMission; act: ActFn; busy:
 function HuntDesk({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const team = m.teams.find((t) => t.id === confirm);
+  const list = m.coordinatorList;
+  const many = list.length > 1;
+  // Verification order, so the organiser can tell who got there first across coordinators.
+  const order = m.teams.filter((t) => t.readyAt).sort((a, b) => a.readyAt! - b.readyAt!).map((t) => t.id);
   return (
     <section className="panel stack">
       <div className="spread">
         <h2>{m.phase === 'hunt' ? 'The hunt is on' : 'Hunt results'}</h2>
-        <span className="tag alarm">Number {m.practice ? 'is a practice dummy' : `ends in ${m.phone.slice(-4)}`}</span>
+        {many ? <span className="tag alarm">{list.length} coordinators{m.practice ? ', practice numbers' : ''}</span>
+          : <span className="tag alarm">Number {m.practice ? 'is a practice dummy' : `ends in ${m.phone.slice(-4)}`}</span>}
       </div>
-      <p className="dim small">When a team calls, check your call log. Confirm the first team that called with the right team name. Only teams that verified the number can be confirmed.</p>
+      {many && (
+        <ul className="coord-list">
+          {list.map((c, i) => (
+            <li key={i}><b>{c.label}</b><span className="dim small num">{m.practice ? 'practice' : `ends in ${c.phone.slice(-4)}`}, {((n) => `${n} team${n === 1 ? '' : 's'}`)(m.teams.filter((t) => t.coord === i).length)}</span></li>
+          ))}
+        </ul>
+      )}
+      <p className="dim small">{many
+        ? 'Each team rebuilds and calls its own coordinator’s number, so calls are spread out. When a call comes in, the coordinator tells you the team name. Confirm the team that verified the number first: the Verified column shows the order.'
+        : 'When a team calls, check your call log. Confirm the first team that called with the right team name. Only teams that verified the number can be confirmed.'}</p>
       <div className="table-scroll">
         <table className="desk-table hunt-table">
-          <thead><tr><th>Team</th><th>Fragments</th><th>Abilities</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
+          <thead><tr><th>Team</th>{many && <th>Calls</th>}<th>Fragments</th><th>Abilities</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
           <tbody>{m.leaderboard.map((r) => {
             const t = m.teams.find((x) => x.id === r.id)!;
             return (
               <tr key={t.id} className={m.winner === t.id ? 'win-row' : ''}>
                 <td data-label="Team"><b>{t.name}</b><span className="tiny dim block">#{r.rank}, {t.points} pts</span></td>
+                {many && <td data-label="Calls" className="nowrap">{list[t.coord]?.label}</td>}
                 <td data-label="Fragments"><span className="frag-dots">{[0, 1, 2].map((i) => <i key={i} className={i < t.clues.length ? 'on' : ''} />)}</span></td>
                 <td className="ability-cell" data-label="Abilities">
                   {(['reveal', 'jam', 'shield'] as const).map((k) => (
@@ -452,7 +468,7 @@ function HuntDesk({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
                   ))}
                   {t.shield && <span className="tag signal tiny">Shield up</span>}
                 </td>
-                <td data-label="Status">{m.winner === t.id ? <span className="tag signal">Winner</span> : t.readyAt ? <span className="tag sodium">Has the number</span> : t.jammedFor > 0 ? <span className="tag alarm">Jammed {t.jammedFor}s</span> : <span className="dim small">Hunting</span>}</td>
+                <td data-label="Status">{m.winner === t.id ? <span className="tag signal">Winner</span> : t.readyAt ? <span className="tag sodium">{many ? `Verified ${ordinal(order.indexOf(t.id) + 1)}` : 'Has the number'}</span> : t.jammedFor > 0 ? <span className="tag alarm">Jammed {t.jammedFor}s</span> : <span className="dim small">Hunting</span>}</td>
                 <td className="hunt-action">{m.phase === 'hunt' && <button className="btn small signal" aria-label={`Confirm ${t.name}’s call`} disabled={busy || !t.readyAt || !!m.winner} onClick={() => setConfirm(t.id)}>Confirm call</button>}</td>
               </tr>
             );

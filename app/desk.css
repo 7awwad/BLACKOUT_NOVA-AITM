@@ -170,3 +170,16 @@
 }
 .adjust button, .ab button { min-width: 24px; min-height: 24px; }
 .timeup-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: center; padding: 8px 16px; background: #3a1714; color: #ffd9d4; font-size: 0.9rem; }
+.coord-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.coord-list li { display: grid; gap: 2px; background: var(--panel-2); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 8px 12px; }
+.coord-rows { display: grid; gap: 10px; }
+.coord-row { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px; align-items: start; }
+.coord-num { font: 900 1.4rem/2.9rem var(--display); color: var(--sodium); text-align: center; }
+.coord-row .field-error { grid-column: 2 / -1; }
+@media (max-width: 560px) {
+  .coord-row { grid-template-columns: 1.6rem minmax(0, 1fr); }
+  .coord-row > :nth-child(3) { grid-column: 2; }
+  .coord-num { line-height: 2.9rem; }
+}
+.length-field > .seg { justify-self: start; }
+.hunt-table td.nowrap { white-space: nowrap; }

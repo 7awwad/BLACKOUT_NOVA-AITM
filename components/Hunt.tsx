@@ -8,6 +8,7 @@ type Rival = { id: string; name: string; jammed: boolean; ready: boolean };
 type Props = {
   team: { abilities: { jam: number; shield: number; reveal: number }; shield: boolean; jammedFor: number; readyAt: number | null; clues: Clue[] };
   phone: string | null;
+  caller?: string | null; // which coordinator to ask for, when the event has several
   rivals: Rival[];
   practice: boolean;
   practiceTokens: string[] | null;
@@ -17,7 +18,7 @@ type Props = {
 };
 const NAMES = ['card 1', 'card 2', 'card 3'];
 
-export default function Hunt({ team, phone, rivals, practice, practiceTokens, jamLeft, closed, act }: Props) {
+export default function Hunt({ team, phone, caller, rivals, practice, practiceTokens, jamLeft, closed, act }: Props) {
   const [scanning, setScanning] = useState(false);
   const [parts, setParts] = useState(['', '', '']);
   const spread = (from: number, digits: string, el: HTMLInputElement) => {
@@ -83,9 +84,10 @@ export default function Hunt({ team, phone, rivals, practice, practiceTokens, ja
 
       {team.readyAt ? (
         <div className="callbox">
+          {caller && <span className="small">Your team calls <b>{caller}</b></span>}
           <span className="display num big-number">{phone?.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3')}</span>
           {practice ? <span className="tag sodium">Practice event: no real call. The organiser confirms the winner.</span>
-            : <a className={`btn big signal ${closed ? 'disabled' : ''}`} href={closed ? undefined : `tel:+91${phone}`}>Call the coordinator</a>}
+            : <a className={`btn big signal ${closed ? 'disabled' : ''}`} href={closed ? undefined : `tel:+91${phone}`}>{caller ? `Call ${caller}` : 'Call the coordinator'}</a>}
           <p className="small dim">Waiting for the organiser to confirm the first correct call.</p>
         </div>
       ) : (

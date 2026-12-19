@@ -1,11 +1,12 @@
 // BLACKOUT mission rules. Pure functions over a Mission document: the API loads
 // a mission, applies one of these, and saves it back with compare-and-set.
-import type { AbilityKind, Mission, Riddle, Stage, StageKind, Team } from './types.ts';
+import type { AbilityKind, Coordinator, Mission, Riddle, Stage, StageKind, Team } from './types.ts';
 import { newSeaDuel, seaDeploy, seaFire, seaView, SEA_WIN_POINTS, type SeaView } from './sea.ts';
 import { newRocketDuel, rocketSubmit, rocketTimeouts, rocketView, ROCKET_DRAW_POINTS, ROCKET_WIN_POINTS, type RocketView } from './rocket.ts';
 import { newReactionGame, reactionTap, reactionView, scoreReaction, shiftReaction, type ReactionView } from './reaction.ts';
 
 export const MAX_TEAMS = 16;
+export const MAX_COORDINATORS = 5;
 export const JAM_MS = 45000;
 export const RIDDLE_POINTS = 2;
 export const FIRST_SOLVE_BONUS = 1;
@@ -51,12 +52,26 @@ export function normaliseAnswer(s: unknown) {
   return String(s ?? '').toLowerCase().trim().replace(/[.!?]+$/, '').replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ');
 }
 
-export function createMission(input: { name: string; phone: string; duration: number; practice: boolean; pin: string; hostKeyHash: string }, now = Date.now()): Mission {
+/** The event's coordinators. Events made before there could be several have just `phone`. */
+export function coordinatorsOf(m: Mission): Coordinator[] {
+  return m.coordinators?.length ? m.coordinators : [{ name: '', phone: m.phone }];
+}
+/** The coordinator a team calls: its number is the one the team rebuilds from the QR cards. */
+export function coordinatorOf(m: Mission, t: Team): Coordinator & { index: number } {
+  const list = coordinatorsOf(m);
+  const index = Math.min(Math.max(0, t.coord ?? 0), list.length - 1);
+  return { ...list[index], index };
+}
+export const coordinatorLabel = (c: { name: string; index: number }) => c.name || `Coordinator ${c.index + 1}`;
+
+export function createMission(input: { name: string; phone?: string; coordinators?: Coordinator[]; duration: number; practice: boolean; pin: string; hostKeyHash: string }, now = Date.now()): Mission {
+  const coordinators = (input.coordinators?.length ? input.coordinators : [{ name: '', phone: input.phone ?? '' }]).slice(0, MAX_COORDINATORS);
   return {
     id: crypto.randomUUID(),
     pin: input.pin,
     name: input.name,
-    phone: input.phone,
+    phone: coordinators[0].phone,
+    coordinators,
     practice: input.practice,
     hostKeyHash: input.hostKeyHash,
     createdAt: now,
@@ -109,10 +124,17 @@ export function joinTeam(m: Mission, rawName: unknown, tokenHash: string, now: n
   const team: Team = {
     id: crypto.randomUUID(), name, rejoin, tokens: [tokenHash], joinedAt: now, points: 0, clues: [], revealed: [], readyAt: null,
     abilities: { jam: 0, shield: 0, reveal: 0 }, shield: false, jammedUntil: 0, lastTry: 0, hints: 0,
+    coord: leastBusyCoordinator(m),
   };
   m.teams.push(team);
   log(m, `${name} joined`, now);
   return { team };
+}
+
+/** Spread teams evenly so no coordinator's phone is flooded with calls. Ties go to the lower number. */
+export function leastBusyCoordinator(m: Mission) {
+  const counts = coordinatorsOf(m).map((_, i) => m.teams.filter((t) => (t.coord ?? 0) === i).length);
+  return counts.indexOf(Math.min(...counts));
 }
 
 export function rejoinTeam(m: Mission, code: unknown, tokenHash: string): Err | { team: Team } {
@@ -305,9 +327,10 @@ export function playerAction(m: Mission, t: Team, action: string, b: Record<stri
     if (t.readyAt) return { message: 'Your number is already verified. Make the call.' };
     if (now - t.lastTry < 2000) return fail('Wait a moment before trying again.', 429);
     t.lastTry = now;
-    if (String(b.number ?? '').replace(/\D/g, '') !== m.phone) return fail('That number doesn’t connect. Check the order of the fragments.');
+    if (String(b.number ?? '').replace(/\D/g, '') !== coordinatorOf(m, t).phone) return fail('That number doesn’t connect. Check the order of the fragments.');
     t.readyAt = now; log(m, `${t.name} verified the number`, now);
-    return { message: m.practice ? 'Number verified. In practice mode, the organiser simulates the call.' : 'Number verified. Call now and say your team name.' };
+    const who = coordinatorsOf(m).length > 1 ? coordinatorLabel(coordinatorOf(m, t)) : 'now';
+    return { message: m.practice ? 'Number verified. In practice mode, the organiser simulates the call.' : `Number verified. Call ${who} and say your team name.` };
   }
 
   if (m.phase !== 'games') return fail('The games have stopped. Follow the QR hunt.', 409);
@@ -465,9 +488,10 @@ export function playerView(m: Mission, t: Team, now = Date.now()) {
     team: {
       id: t.id, name: t.name, rejoin: t.rejoin, points: t.points, abilities: t.abilities, shield: t.shield,
       jammedFor: Math.max(0, Math.ceil((t.jammedUntil - now) / 1000)), readyAt: t.readyAt,
-      clues: t.clues.map((i) => ({ index: i, name: FRAGMENTS[i].name, hint: FRAGMENTS[i].hint, digits: m.phone.slice(FRAGMENTS[i].start, FRAGMENTS[i].end), revealed: t.revealed.includes(i) })),
+      clues: t.clues.map((i) => ({ index: i, name: FRAGMENTS[i].name, hint: FRAGMENTS[i].hint, digits: coordinatorOf(m, t).phone.slice(FRAGMENTS[i].start, FRAGMENTS[i].end), revealed: t.revealed.includes(i) })),
     },
-    phone: t.readyAt ? m.phone : null,
+    phone: t.readyAt ? coordinatorOf(m, t).phone : null,
+    caller: t.readyAt && coordinatorsOf(m).length > 1 ? coordinatorLabel(coordinatorOf(m, t)) : null,
     leaderboard: leaderboard(m),
     rivals: m.teams.filter((x) => x.id !== t.id).map((x) => ({ id: x.id, name: x.name, jammed: x.jammedUntil > now, ready: !!x.readyAt })),
     practiceTokens: m.practice && m.phase === 'hunt' ? m.qr : null,
@@ -480,7 +504,8 @@ export function hostView(m: Mission, now = Date.now()) {
     ...rest,
     hasCohost: !!m.cohostKeyHash,
     reactionLive: m.stage?.reaction ? reactionView(m.stage.reaction, null, nameOf(m), now) : null,
-    teams: teams.map(({ tokens, ...t }) => ({ ...t, devices: tokens.length, jammedFor: Math.max(0, Math.ceil((t.jammedUntil - now) / 1000)) })),
+    coordinatorList: coordinatorsOf(m).map((c, index) => ({ label: coordinatorLabel({ name: c.name, index }), phone: c.phone })),
+    teams: teams.map(({ tokens, ...t }) => ({ ...t, coord: coordinatorOf(m, t as Team).index, devices: tokens.length, jammedFor: Math.max(0, Math.ceil((t.jammedUntil - now) / 1000)) })),
     left: timeLeft(m, now),
     serverNow: now,
     leaderboard: leaderboard(m),

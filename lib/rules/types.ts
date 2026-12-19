@@ -20,6 +20,8 @@ export type Team = {
   hints: number;
   /** Hint points owed when the hint was taken at 0 points; paid from the next riddle solve. */
   hintDebt?: number;
+  /** Which coordinator this team calls (index into Mission.coordinators). Missing on older events: 0. */
+  coord?: number;
 };
 
 export type Riddle = { title: string; question: string; hint: string; answer: string };
@@ -78,13 +80,17 @@ export type Stage = {
   reaction?: ReactionGame;
 };
 
+export type Coordinator = { name: string; phone: string };
+
 export type LogEntry = { at: number; text: string };
 
 export type Mission = {
   id: string;
   pin: string;
   name: string;
-  phone: string;
+  phone: string;             // first coordinator's number, kept for older events
+  /** 1 to 5 coordinators. Each team rebuilds and calls its own coordinator's number. */
+  coordinators?: Coordinator[];
   practice: boolean;
   hostKeyHash: string;
   finishedAt?: number | null; // when the round ended; the clock stops here (BO-18)

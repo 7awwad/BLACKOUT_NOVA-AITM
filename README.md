@@ -2,7 +2,9 @@
 
 Built by [Jawwad Nagarmat](https://github.com/7awwad).
 
-A live team game for college events. Teams join on their phones with a PIN, battle through mini games the organiser picks, and climb a leaderboard. Then the organiser cuts the power. Games stop on every screen, the top teams get abilities, and everyone races to find three QR cards hidden around the venue, rebuild the coordinator’s phone number and make the first call.
+A live team game for college events. Teams join on their phones with a PIN, battle through mini games the organiser picks, and climb a leaderboard. Then the organiser cuts the power. Games stop on every screen, the top teams get abilities, and everyone races to find three QR cards hidden around the venue, rebuild their coordinator’s phone number and make the first call.
+
+An event can have 1 to 5 coordinators. Teams are split evenly between them, and the same three QR cards give each team the digits of its own coordinator’s number, so calls are spread out and no line gets jammed. The organiser’s desk shows who calls whom and the order in which teams verified their number.
 
 ## How a round runs
 
