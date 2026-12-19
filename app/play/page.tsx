@@ -6,6 +6,7 @@ import { api, ClientError, clockSample, formatClock, playerSession, useCountdown
 import type { playerView } from '@/lib/rules/mission.ts';
 import Toasts from '@/components/Toasts.tsx';
 import Modal from '@/components/Modal.tsx';
+import BuiltBy from '@/components/BuiltBy.tsx';
 import Leaderboard from '@/components/Leaderboard.tsx';
 import Riddles from '@/components/games/Riddles.tsx';
 import SeaBattle from '@/components/games/SeaBattle.tsx';
@@ -102,6 +103,7 @@ function PinStep({ onPin }: { onPin: (pin: string) => void }) {
         </label>
         <button className="btn big wide" disabled={pin.length !== 6}>Next</button>
         <p className="small dim">The organiser shows the 6-digit PIN on the big screen.</p>
+        <BuiltBy className="join-credit" />
       </form>
     </main>
   );

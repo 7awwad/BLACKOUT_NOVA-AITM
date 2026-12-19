@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import BuiltBy from '@/components/BuiltBy.tsx';
 import { useRouter } from 'next/navigation';
 import { api, hostedEvents, useToasts, type HostedEvent } from '@/lib/client.ts';
 import Toasts from '@/components/Toasts.tsx';
@@ -10,7 +11,7 @@ export default function HostHome() {
   const router = useRouter();
   const { toasts, push, dismiss } = useToasts();
   const [events, setEvents] = useState<HostedEvent[]>([]);
-  const [form, setForm] = useState({ name: 'BLACKOUT Round 2', phone: '', duration: '60' });
+  const [form, setForm] = useState({ name: 'BLACKOUT Event', phone: '', duration: '60' });
   const phoneOk = /^[6-9]\d{9}$/.test(form.phone);
   const [busy, setBusy] = useState(false);
   useEffect(() => setEvents(hostedEvents.all()), []);
@@ -71,6 +72,7 @@ export default function HostHome() {
           )}
         </section>
       </main>
+      <footer className="wrap host-foot"><BuiltBy /></footer>
       <Toasts toasts={toasts} dismiss={dismiss} />
     </div>
   );

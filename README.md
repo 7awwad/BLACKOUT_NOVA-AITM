@@ -1,4 +1,6 @@
-# BLACKOUT: round two
+# BLACKOUT Event
+
+Built by [Mohammed Jawwad](https://github.com/7awwad).
 
 A live team game for college events. Teams join on their phones with a PIN, battle through mini games the organiser picks, and climb a leaderboard. Then the organiser cuts the power. Games stop on every screen, the top teams get abilities, and everyone races to find three QR cards hidden around the venue, rebuild the coordinator’s phone number and make the first call.
 

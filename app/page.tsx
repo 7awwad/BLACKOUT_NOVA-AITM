@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import BuiltBy from '@/components/BuiltBy.tsx';
 import City from '@/components/City.tsx';
 import JoinBox from '@/components/JoinBox.tsx';
 import './landing.css';
@@ -117,7 +118,7 @@ export default function Home() {
       </main>
 
       <footer className="wrap foot small dim">
-        <span>BLACKOUT, round two.</span>
+        <span className="row"><span>BLACKOUT Event</span><BuiltBy /></span>
         <span className="row"><Link href="/host">Host an event</Link><a href="https://github.com/7awwad/BLACKOUT_NOVA-AITM">Source code</a></span>
       </footer>
     </>

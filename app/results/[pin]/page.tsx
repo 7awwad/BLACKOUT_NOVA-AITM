@@ -2,6 +2,7 @@
 // Shareable results: final standings, what happened in every game, and the hunt.
 import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
+import BuiltBy from '@/components/BuiltBy.tsx';
 import { api } from '@/lib/client.ts';
 import type { resultsView } from '@/lib/rules/mission.ts';
 import '../../game.css';
@@ -79,7 +80,7 @@ export default function ResultsPage({ params }: { params: Promise<{ pin: string 
           </section>
         )}
       </main>
-      <footer className="wrap foot small dim no-print"><span>BLACKOUT, round two. Anyone with this link can see these results for 7 days.</span><Link href="/host">Host your own event</Link></footer>
+      <footer className="wrap foot small dim no-print"><span>BLACKOUT Event. Anyone with this link can see these results for 7 days.</span><span className="row"><Link href="/host">Host your own event</Link><BuiltBy /></span></footer>
     </div>
   );
 }
