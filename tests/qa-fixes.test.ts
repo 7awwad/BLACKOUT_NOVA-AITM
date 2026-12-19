@@ -90,3 +90,15 @@ test('BO-04 and BO-14: memo shares reads; the local limit refuses past the cap',
   for (let i = 0; i < 3; i++) localLimit('t:ip', 3, 60_000);
   assert.throws(() => localLimit('t:ip', 3, 60_000), (e) => e instanceof ApiError && e.status === 429);
 });
+
+test('reaction clock: a slow response does not shift the estimate of server time', async () => {
+  const { clockSample, serverClock } = await import('../lib/client.ts');
+  const real = Date.now;
+  try {
+    // The server is 1000 ms ahead. A quick 40 ms sample is kept; a slow 800 ms one is ignored.
+    clockSample(11_020, 10_000, 10_040);
+    clockSample(12_100, 10_500, 11_300);
+    Date.now = () => 20_000;
+    assert.equal(serverClock(), 21_000);
+  } finally { Date.now = real; }
+});

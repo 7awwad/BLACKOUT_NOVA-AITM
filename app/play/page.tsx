@@ -2,7 +2,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { api, ClientError, formatClock, playerSession, useCountdown, useLiveSync, useToasts, type PlayerSession } from '@/lib/client.ts';
+import { api, ClientError, clockSample, formatClock, playerSession, useCountdown, useLiveSync, useToasts, type PlayerSession } from '@/lib/client.ts';
 import type { playerView } from '@/lib/rules/mission.ts';
 import Toasts from '@/components/Toasts.tsx';
 import Modal from '@/components/Modal.tsx';
@@ -42,7 +42,9 @@ function Play() {
   const load = useCallback(async () => {
     if (!session) return;
     try {
+      const sent = Date.now();
       const v = await api<View>('/api/play?m=' + session.missionId, { headers: { 'x-team-token': session.token } });
+      clockSample(v.serverNow, sent, Date.now());
       setView(v); setOffline(false);
     } catch (e) {
       if (e instanceof ClientError && (e.status === 401 || e.status === 404 || e.status === 410)) {
@@ -113,7 +115,7 @@ function TeamStep({ pin, onJoined, onBack, push }: { pin: string; onJoined: (s: 
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api('/api/join', { body: { pin, peek: true } }).then((r) => setEvent(r.event)).catch((e) => setProblem(e.message));
+    api<{ event: NonNullable<typeof event> }>('/api/join', { body: { pin, peek: true } }).then((r) => setEvent(r.event)).catch((e) => setProblem(e.message));
   }, [pin]);
   const submit = async () => {
     setBusy(true);
@@ -212,6 +214,7 @@ function Terminal({ view, session, act, refresh, offline, clue, onLeave }: { vie
           <span className={`clock ${view.paused ? 'paused' : left <= 60 && running ? 'low' : ''}`} aria-label="Time left">{formatClock(left)}</span>
         </div>
         {offline && <p className="offline">Reconnecting… your progress is saved.</p>}
+        {!offline && left === 0 && !view.paused && view.phase !== 'ended' && view.phase !== 'lobby' && <p className="offline timeup" role="status">Time is up. Waiting for the organiser to add time or end the round.</p>}
       </header>
 
       <main className="wrap term-main">

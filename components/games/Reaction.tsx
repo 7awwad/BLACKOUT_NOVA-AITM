@@ -3,6 +3,7 @@
 // so the light changes at the same moment on every phone and on the projector.
 import { useEffect, useRef, useState } from 'react';
 import { DECOY_MS, REACTION_BREAK_MS, REACTION_READY_MS, type ReactionView } from '@/lib/rules/reaction.ts';
+import { serverClock } from '@/lib/client.ts';
 
 export type LightState = 'ready' | 'wait' | 'decoy' | 'go' | 'closed' | 'break' | 'done';
 
@@ -31,7 +32,7 @@ export function useServerTime(serverNow: number | undefined) {
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, []);
-  return Date.now() + offset.current;
+  return serverClock() ?? Date.now() + offset.current;
 }
 
 const LABEL: Record<LightState, string> = {

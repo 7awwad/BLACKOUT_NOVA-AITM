@@ -28,7 +28,8 @@ export function POST(req: Request) {
     const b = await body(req);
     const id = String(b.m ?? '');
     // Card codes can't be guessed by brute force (BO-14).
-    if (b.action === 'scan') localLimit('scan:' + clientIp(req), 30, 60_000, 'Too many card codes tried. Wait a minute.');
+    // Limit per phone, not per IP: every team on the campus Wi-Fi shares one address.
+    if (b.action === 'scan') localLimit('scan:' + (req.headers.get('x-team-token') ?? clientIp(req)).slice(0, 24), 20, 60_000, 'Too many card codes tried. Wait a minute.');
     const current = await load(id);
     const teamId = (await teamOf(req, current.mission)).id;
     const { mission, result } = await mutate(id, (m) => {

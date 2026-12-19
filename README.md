@@ -70,9 +70,10 @@ npm install
 npm run dev      # http://localhost:3000, uses an in-memory store
 npm test         # game rules, including the QA regression tests
 npm run typecheck
+npm run lint       # ESLint with the Next.js rules
 ```
 
-Browser regression checks for every bug from the December 2026 QA audit (BO-01 to BO-28) run against a production build:
+Browser regression checks for every bug from the December 2026 QA audit (BO-01 to BO-28) and the final review (FR-*) run against a production build:
 
 ```sh
 npm run build && npx next start -p 3100

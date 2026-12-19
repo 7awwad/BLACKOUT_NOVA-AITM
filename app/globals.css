@@ -17,8 +17,8 @@
   --alarm-glow: rgb(239 75 63 / 0.18);
   --signal: #57c7b0;
   --signal-glow: rgb(87 199 176 / 0.15);
-  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
-  --text: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --display: var(--font-display), "Arial Narrow", Impact, sans-serif;
+  --text: var(--font-text), "Segoe UI", system-ui, sans-serif;
   --r-sm: 6px;
   --r-md: 10px;
   --r-lg: 16px;

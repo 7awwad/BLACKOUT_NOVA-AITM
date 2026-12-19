@@ -67,9 +67,24 @@ async def main():
         await pg.fill('input[type=tel]', '12345')
         check('BO-23', 'starting with 6, 7, 8 or 9' in await pg.inner_text('#phoneHelp'), await pg.inner_text('#phoneHelp'))
         statuses = []
-        for i in range(25):
+        for i in range(70):
             statuses.append((await api(pg, f'/api/screen/{100000 + i}'))[0])
         check('BO-14', 429 in statuses, f'unknown-PIN lookups: {statuses.count(404)} x 404, then {statuses.count(429)} x 429')
+
+        # ---------- final review (FR-*) ----------
+        meta = {}
+        for path in ('/robots.txt', '/sitemap.xml', '/manifest.webmanifest', '/opengraph-image', '/apple-icon'):
+            meta[path] = (await pg.evaluate("u => fetch(u).then(r => r.status)", path))
+        check('FR-SEO', all(v == 200 for v in meta.values()), meta)
+        fonts_ctx = await br.new_context(viewport={'width': 1366, 'height': 768})
+        fp = await fonts_ctx.new_page()
+        third = []
+        fp.on('request', lambda r: third.append(r.url) if not r.url.startswith(B) and not r.url.startswith('data:') else None)
+        await fp.goto(B + '/', wait_until='networkidle')
+        fam = await fp.evaluate("getComputedStyle(document.querySelector('h1')).fontFamily")
+        loaded = await fp.evaluate("document.fonts.check('900 40px ' + getComputedStyle(document.querySelector('h1')).fontFamily.split(',')[0])")
+        check('FR-fonts', not third and loaded, f'third-party requests={len(third)}, headline font loaded={loaded}')
+        await fonts_ctx.close()
 
         # ---------- the organiser ----------
         hctx = await br.new_context(viewport={'width': 1366, 'height': 768}, permissions=['clipboard-read', 'clipboard-write'])
@@ -92,6 +107,10 @@ async def main():
             page.on('pageerror', lambda e, w=who: errors.append(w + ': ' + str(e)))
         await host.wait_for_timeout(1500)
         teams = {t['name']: t['id'] for t in (await api(host, f'/api/events/{mid}', None, H))[1]['mission']['teams']}
+
+        # FR-NAT: a campus shares one public IP; 50 joins from it must not be refused.
+        nat = [(await api(host, '/api/join', {'pin': pin, 'peek': True}))[0] for _ in range(50)]
+        check('FR-NAT', all(s == 200 for s in nat), f'{nat.count(200)} of 50 allowed')
 
         # BO-15: Remove asks first, and the removed phone is told why.
         await host.click('button:text-is("Teams (4)")')
@@ -145,6 +164,20 @@ async def main():
         await host.keyboard.press('Escape'); await host.wait_for_timeout(200)
         closed = await host.locator('[role=alertdialog]').count() == 0
         check('BO-11', inside and bg_inert and closed, f'focus inside={inside}, background inert={bg_inert}, Escape closes={closed}')
+
+        # FR-timeup: at 0:00 the desk says what to do and offers more time; phones say why moves stop.
+        async def zero(route):
+            resp = await route.fetch(); data = await resp.json()
+            if 'mission' in data: data['mission']['left'] = 0
+            elif 'left' in data: data['left'] = 0
+            await route.fulfill(response=resp, json=data)
+        await host.route('**/api/events/*', zero); await alpha.route('**/api/play?*', zero)
+        await host.reload(wait_until='networkidle'); await host.wait_for_timeout(1500); await alpha.wait_for_timeout(9000)
+        desk_bar = await host.locator('.timeup-bar:has-text("Add 5 minutes")').count()
+        phone_bar = await alpha.locator('.timeup').count()
+        await host.unroute('**/api/events/*'); await alpha.unroute('**/api/play?*')
+        check('FR-timeup', desk_bar == 1 and phone_bar == 1, f'desk banner={desk_bar}, phone banner={phone_bar}')
+        await host.reload(wait_until='networkidle'); await host.wait_for_timeout(1000)
 
         # BO-01: Resume is clickable while paused; phones still show the pause screen.
         await host.click('button:text-is("Pause")'); await alpha.wait_for_timeout(1800)

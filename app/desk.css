@@ -136,3 +136,4 @@
   .link-row > span:first-child { flex: 1 1 100%; }
 }
 .adjust button, .ab button { min-width: 24px; min-height: 24px; }
+.timeup-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: center; padding: 8px 16px; background: #3a1714; color: #ffd9d4; font-size: 0.9rem; }

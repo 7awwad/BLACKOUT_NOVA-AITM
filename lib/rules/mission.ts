@@ -222,7 +222,7 @@ function startStage(m: Mission, rawKind: unknown, rawPairs: unknown, now: number
   if (!Object.keys(STAGE_NAMES).includes(kind)) return fail('Choose a game.');
   const rounds = rawRounds === undefined ? 5 : Number(rawRounds);
   if (kind === 'reaction' && (!Number.isInteger(rounds) || rounds < 3 || rounds > 10)) return fail('Play between 3 and 10 reaction rounds.');
-  let pairs: [string, string][] = [];
+  const pairs: [string, string][] = [];
   if (DUEL_KINDS.includes(kind)) {
     if (!Array.isArray(rawPairs) || rawPairs.length < 1) return fail('Pair up at least two teams.');
     const seen = new Set<string>();
@@ -291,7 +291,7 @@ export function playerAction(m: Mission, t: Team, action: string, b: Record<stri
 
   if (action === 'scan' || action === 'decode' || action === 'ability') {
     if (m.phase !== 'hunt') return fail('The QR hunt opens when the organiser triggers BLACKOUT.', 409);
-    if (action === 'ability') return useAbility(m, t, b.kind, b.target, now);
+    if (action === 'ability') return applyAbility(m, t, b.kind, b.target, now);
     if (t.jammedUntil > now) return fail(`Your team is jammed for ${Math.ceil((t.jammedUntil - now) / 1000)} more seconds.`, 423);
     if (action === 'scan') {
       const token = String(b.token ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -382,7 +382,7 @@ function settleRocket(m: Mission, g: NonNullable<Stage['rocket']>[number], now: 
   else if (g.winner) { const w = g.winner === a.id ? a : b; addPoints(w, ROCKET_WIN_POINTS); log(m, `${w.name} won Rocket Shootout (+${ROCKET_WIN_POINTS})`, now); }
 }
 
-function useAbility(m: Mission, t: Team, rawKind: unknown, target: unknown, now: number): Outcome {
+function applyAbility(m: Mission, t: Team, rawKind: unknown, target: unknown, now: number): Outcome {
   const kind = rawKind as AbilityKind;
   if (!['jam', 'shield', 'reveal'].includes(kind)) return fail('Unknown ability.');
   if (t.abilities[kind] < 1) return fail('Your team doesn’t have that ability.');

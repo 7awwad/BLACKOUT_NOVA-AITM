@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export class ClientError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -73,6 +74,22 @@ export function usePoll(fn: () => Promise<void>, ms: number, enabled = true) {
 // Near-instant updates without a push service: check a tiny version number
 // several times a second and fetch the full view only when it changes. A slower
 // safety refresh keeps server-run clocks (turn timeouts, round scoring) moving.
+// ---------- server clock ----------
+// The Reaction round scores against the server's clock, so every phone needs a good estimate of it.
+// Each sample is corrected by half its round trip, and the quickest sample wins: a single slow
+// response can no longer shift the green light by hundreds of milliseconds.
+const clock = { offset: 0, rtt: Infinity, at: 0 };
+export function clockSample(serverNow: number, sentAt: number, receivedAt: number) {
+  const rtt = Math.max(0, receivedAt - sentAt);
+  const stale = receivedAt - clock.at > 60_000;
+  if (rtt <= clock.rtt + 5 || stale) {
+    clock.offset = serverNow - (sentAt + rtt / 2);
+    clock.rtt = rtt; clock.at = receivedAt;
+  }
+}
+/** The best estimate of the server's time now, or null before any sample. */
+export function serverClock(): number | null { return clock.rtt === Infinity ? null : Date.now() + clock.offset; }
+
 export function useLiveSync(missionId: string | null | undefined, refresh: () => Promise<void>, enabled = true, opts = { check: 1000, safety: 8000 }) {
   const saved = useRef(refresh);
   saved.current = refresh;
@@ -86,7 +103,10 @@ export function useLiveSync(missionId: string | null | undefined, refresh: () =>
     const tick = async () => {
       if (stop) return;
       try {
+        const sent = Date.now();
         const res = await fetch('/api/v?m=' + missionId, { cache: 'no-store' });
+        const now = Number(res.headers.get('x-now'));
+        if (now) clockSample(now, sent, Date.now());
         const v = res.ok ? await res.text() : null;
         if (v === null || v !== last || Date.now() - lastFull > opts.safety) { last = v; await full(); }
       } catch { await full(); }

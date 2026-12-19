@@ -136,6 +136,13 @@ function Desk({ id, hostKey, notice }: { id: string; hostKey: string; notice: st
           ))}
         </nav>
         {offline && <p className="offline">Reconnecting to mission control…</p>}
+        {/* At 0:00 the round waits for a decision instead of silently refusing every move. */}
+        {left === 0 && (m.phase === 'games' || m.phase === 'hunt') && !m.pausedAt && (
+          <div className="timeup-bar" role="alert">
+            <span><b>Time is up.</b> Players can’t make moves until you add time{role === 'host' ? ', or end the round from Run the round' : ''}.</span>
+            <button className="btn small" disabled={busy} onClick={() => act('extend', { minutes: 5 })}>Add 5 minutes</button>
+          </div>
+        )}
         {role === 'cohost' && <p className="cohost-bar">Co-host desk: you can confirm calls, adjust points and abilities, and pause the clock. The organiser runs the games and BLACKOUT.</p>}
       </header>
 
@@ -293,7 +300,6 @@ function NextGame({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
   const [pairs, setPairs] = useState<string[][]>(() => autoPairs(m, 'rank'));
   const teamIds = m.teams.map((t) => t.id).join();
   useEffect(() => { setPairs(autoPairs(m, 'rank')); }, [teamIds]); // eslint-disable-line react-hooks/exhaustive-deps
-  const name = (id: string) => m.teams.find((t) => t.id === id)?.name ?? '—';
   const used = new Set(pairs.flat());
   const benched = m.teams.filter((t) => !used.has(t.id));
   const setSlot = (row: number, side: number, id: string) => {
