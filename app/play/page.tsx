@@ -240,7 +240,7 @@ function Terminal({ view, session, act, refresh, offline, clue, onLeave }: { vie
           {view.phase === 'games' && view.game?.kind === 'sea' && <SeaBattle key={view.stage!.id} view={view.game.sea} act={act} disabled={disabled} />}
           {view.phase === 'games' && view.game?.kind === 'rocket' && <Rocket key={view.stage!.id} view={view.game.rocket} act={act} disabled={disabled} />}
           {view.phase === 'games' && view.game?.kind === 'reaction' && <Reaction key={view.stage!.id} view={view.game.reaction} serverNow={view.serverNow} act={act} refresh={refresh} disabled={disabled} />}
-          {view.phase === 'hunt' && <Hunt team={view.team} phone={view.phone} caller={view.caller} rivals={view.rivals} practice={view.event.practice} practiceTokens={view.practiceTokens} jamLeft={jamLeft} closed={closed || offline} act={act} />}
+          {view.phase === 'hunt' && <Hunt team={view.team} phone={view.phone} caller={view.caller} layout={view.layout} rivals={view.rivals} practice={view.event.practice} practiceTokens={view.practiceTokens} jamLeft={jamLeft} closed={closed || offline} act={act} />}
           {view.phase === 'ended' && <Finale winner={view.winner} me={view.team.name} pin={view.event.pin} />}
         </div>
         <aside className="term-side">

@@ -16,11 +16,33 @@ export const DUEL_KINDS: StageKind[] = ['sea', 'rocket'];
 /** Actions a co-host may take: confirm calls and keep score, but never end the round or run the games. */
 export const COHOST_ACTIONS = ['points', 'grant', 'winner', 'rename', 'pause', 'resume', 'extend'];
 
-export const FRAGMENTS = [
+export type Fragment = { name: string; start: number; end: number; hint: string };
+/** Events made before 22 December 2026: three cards, 3 + 3 + 4 digits. */
+export const FRAGMENTS: Fragment[] = [
   { name: 'NOVA', start: 0, end: 3, hint: 'Every call begins with me.' },
   { name: 'ECHO', start: 3, end: 6, hint: 'I sit between the first and the last.' },
   { name: 'VOID', start: 6, end: 10, hint: 'My four digits end the number.' },
 ];
+/** New events: five cards with two digits each. */
+export const PAIR_FRAGMENTS: Fragment[] = [
+  { name: 'ORBIT', start: 0, end: 2, hint: 'Every call begins with me.' },
+  { name: 'PULSE', start: 2, end: 4, hint: 'I come straight after the first pair.' },
+  { name: 'FLARE', start: 4, end: 6, hint: 'I sit right in the middle.' },
+  { name: 'DRIFT', start: 6, end: 8, hint: 'Only one pair comes after me.' },
+  { name: 'EMBER', start: 8, end: 10, hint: 'I close the number.' },
+];
+/** Names printed on the bluff cards. They look like any other fragment until scanned. */
+export const BLUFF_NAMES = ['SPARK', 'RIFT'];
+export const BLUFF_MS = 30_000;
+export const fragmentsOf = (m: Pick<Mission, 'layout'>) => (m.layout === 'pairs' ? PAIR_FRAGMENTS : FRAGMENTS);
+/** Every printed card, real and bluff, in one shuffled order that doesn't give the bluffs away. */
+export function cardsOf(m: Mission) {
+  const frags = fragmentsOf(m);
+  return [
+    ...m.qr.map((token, i) => ({ token, name: frags[i].name, bluff: false })),
+    ...(m.bluff ?? []).map((token, i) => ({ token, name: BLUFF_NAMES[i] ?? `CARD ${i + 1}`, bluff: true })),
+  ].sort((a, b) => (a.token < b.token ? -1 : 1));
+}
 
 // Abilities handed out at BLACKOUT by leaderboard position.
 export const RANK_AWARDS: Record<number, AbilityKind[]> = { 1: ['reveal', 'jam'], 2: ['jam', 'shield'], 3: ['shield'] };
@@ -83,7 +105,9 @@ export function createMission(input: { name: string; phone?: string; coordinator
     stage: null,
     stages: [],
     riddles: structuredClone(DEFAULT_RIDDLES),
-    qr: FRAGMENTS.map(() => randomCode(6)),
+    layout: 'pairs',
+    qr: PAIR_FRAGMENTS.map(() => randomCode(6)),
+    bluff: BLUFF_NAMES.map(() => randomCode(6)),
     winner: null,
     log: [{ at: now, text: input.practice ? 'Practice event created' : 'Event created' }],
     awarded: false,
@@ -317,13 +341,24 @@ export function playerAction(m: Mission, t: Team, action: string, b: Record<stri
     if (t.jammedUntil > now) return fail(`Your team is jammed for ${Math.ceil((t.jammedUntil - now) / 1000)} more seconds.`, 423);
     if (action === 'scan') {
       const token = String(b.token ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const frags = fragmentsOf(m);
+      const bi = (m.bluff ?? []).indexOf(token);
+      if (bi >= 0) {
+        // A bluff card: it costs time, once per card per team.
+        const card = BLUFF_NAMES[bi] ?? 'That card';
+        if ((t.bluffs ??= []).includes(bi)) return { message: `${card} is a bluff card. You already know that one.` };
+        t.bluffs.push(bi); t.jammedUntil = Math.max(t.jammedUntil, now + BLUFF_MS); t.lockKind = 'bluff';
+        log(m, `${t.name} fell for the bluff card ${card}`, now);
+        return { message: `${card} was a bluff card. Your scanner is locked for 30 seconds.` };
+      }
       const i = m.qr.indexOf(token);
       if (i < 0) return fail('That code isn’t one of this event’s QR cards. Check you scanned a BLACKOUT card.');
-      if (t.clues.includes(i)) return { message: `You already have ${FRAGMENTS[i].name}.` };
-      t.clues.push(i); log(m, `${t.name} recovered ${FRAGMENTS[i].name}`, now);
-      return { message: `${FRAGMENTS[i].name} recovered.` };
+      if (t.clues.includes(i)) return { message: `You already have ${frags[i].name}.` };
+      t.clues.push(i); log(m, `${t.name} recovered ${frags[i].name}`, now);
+      return { message: `${frags[i].name} recovered.` };
     }
-    if (t.clues.length < 3) return fail('Recover all three fragments first.');
+    const total = fragmentsOf(m).length;
+    if (t.clues.length < total) return fail(`Recover all ${total} fragments first.`);
     if (t.readyAt) return { message: 'Your number is already verified. Make the call.' };
     if (now - t.lastTry < 2000) return fail('Wait a moment before trying again.', 429);
     t.lastTry = now;
@@ -415,11 +450,12 @@ function applyAbility(m: Mission, t: Team, rawKind: unknown, target: unknown, no
     return { message: 'Shield up. It blocks the next Jam aimed at your team.' };
   }
   if (kind === 'reveal') {
-    const missing = FRAGMENTS.findIndex((_, i) => !t.clues.includes(i));
-    if (missing < 0) return fail('You already have all three fragments.');
+    const frags = fragmentsOf(m);
+    const missing = frags.findIndex((_, i) => !t.clues.includes(i));
+    if (missing < 0) return fail('You already have every fragment.');
     t.abilities.reveal -= 1; t.clues.push(missing); t.revealed.push(missing);
-    log(m, `${t.name} used Reveal and got ${FRAGMENTS[missing].name}`, now);
-    return { message: `${FRAGMENTS[missing].name} revealed. Its digits are in your fragments.` };
+    log(m, `${t.name} used Reveal and got ${frags[missing].name}`, now);
+    return { message: `${frags[missing].name} revealed. Its digits are in your fragments.` };
   }
   const victim = m.teams.find((x) => x.id === target);
   if (!victim || victim.id === t.id) return fail('Choose another team to jam.');
@@ -430,7 +466,7 @@ function applyAbility(m: Mission, t: Team, rawKind: unknown, target: unknown, no
     victim.shield = false; log(m, `${t.name} jammed ${victim.name}, but their shield held`, now);
     return { message: `${victim.name}’s shield blocked your Jam.` };
   }
-  victim.jammedUntil = now + JAM_MS; log(m, `${t.name} jammed ${victim.name} for 45 s`, now);
+  victim.jammedUntil = now + JAM_MS; victim.lockKind = 'jam'; log(m, `${t.name} jammed ${victim.name} for 45 s`, now);
   return { message: `${victim.name} is jammed for 45 seconds.` };
 }
 
@@ -488,13 +524,17 @@ export function playerView(m: Mission, t: Team, now = Date.now()) {
     team: {
       id: t.id, name: t.name, rejoin: t.rejoin, points: t.points, abilities: t.abilities, shield: t.shield,
       jammedFor: Math.max(0, Math.ceil((t.jammedUntil - now) / 1000)), readyAt: t.readyAt,
-      clues: t.clues.map((i) => ({ index: i, name: FRAGMENTS[i].name, hint: FRAGMENTS[i].hint, digits: coordinatorOf(m, t).phone.slice(FRAGMENTS[i].start, FRAGMENTS[i].end), revealed: t.revealed.includes(i) })),
+      lockKind: t.lockKind ?? 'jam',
+      clues: t.clues.map((i) => { const f = fragmentsOf(m)[i]; return { index: i, name: f.name, hint: f.hint, digits: coordinatorOf(m, t).phone.slice(f.start, f.end), revealed: t.revealed.includes(i) }; }),
     },
+    /** Digits per fragment, in number order: [2,2,2,2,2] for new events, [3,3,4] for older ones. */
+    layout: fragmentsOf(m).map((f) => f.end - f.start),
     phone: t.readyAt ? coordinatorOf(m, t).phone : null,
     caller: t.readyAt && coordinatorsOf(m).length > 1 ? coordinatorLabel(coordinatorOf(m, t)) : null,
     leaderboard: leaderboard(m),
     rivals: m.teams.filter((x) => x.id !== t.id).map((x) => ({ id: x.id, name: x.name, jammed: x.jammedUntil > now, ready: !!x.readyAt })),
-    practiceTokens: m.practice && m.phase === 'hunt' ? m.qr : null,
+    // Practice gets a button for every card, bluffs included, in the same order as the printed sheet.
+    practiceTokens: m.practice && m.phase === 'hunt' ? cardsOf(m).map((c) => c.token) : null,
   };
 }
 
@@ -509,7 +549,8 @@ export function hostView(m: Mission, now = Date.now()) {
     left: timeLeft(m, now),
     serverNow: now,
     leaderboard: leaderboard(m),
-    fragments: FRAGMENTS,
+    fragments: fragmentsOf(m),
+    cards: cardsOf(m),
   };
 }
 
@@ -530,13 +571,14 @@ export function screenView(m: Mission, now = Date.now()) {
     goals: s?.rocket ? s.rocket.reduce((n, g) => n + g.kicks.filter((k) => k.outcome === 'goal').length, 0) : 0,
     leaderboard: leaderboard(m),
     teamCount: m.teams.length,
+    totalFragments: fragmentsOf(m).length,
     hunt: m.phase === 'hunt' || m.phase === 'ended' ? m.teams.map((t) => ({ name: t.name, fragments: t.clues.length, ready: !!t.readyAt, jammed: t.jammedUntil > now, shield: t.shield })) : [],
     feed: m.log.slice(0, 6),
   };
 }
 
 // Shareable results: standings, what happened in each game, and how the hunt unfolded.
-const HUNT_EVENTS = /BLACKOUT triggered|recovered|verified the number|jammed|shield|used Reveal|Winning call|earned|Round ended/;
+const HUNT_EVENTS = /BLACKOUT triggered|recovered|verified the number|jammed|bluff card|shield|used Reveal|Winning call|earned|Round ended/;
 
 export function resultsView(m: Mission, now = Date.now()) {
   const name = nameOf(m);
@@ -566,6 +608,7 @@ export function resultsView(m: Mission, now = Date.now()) {
     leaderboard: leaderboard(m),
     games,
     hunt: m.log.filter((l) => HUNT_EVENTS.test(l.text) && !l.text.startsWith('Organiser')).reverse(),
+    totalFragments: fragmentsOf(m).length,
     teams: m.teams.map((t) => ({ name: t.name, fragments: t.clues.length, ready: !!t.readyAt })),
   };
 }

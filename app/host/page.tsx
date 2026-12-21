@@ -49,7 +49,7 @@ export default function HostHome() {
 
       <div className="wrap host-head">
         <h1 className="host-title">Host an event</h1>
-        <p className="dim">Set it up in a minute. You get a private desk to run the round, a PIN for the teams and three QR cards to print.</p>
+        <p className="dim">Set it up in a minute. You get a private desk to run the round, a PIN for the teams and seven QR cards to print: five real, two bluffs.</p>
       </div>
 
       <main className="wrap host-grid">
@@ -102,7 +102,7 @@ export default function HostHome() {
             {/* Say why Create event is greyed out (BO-23). */}
             <span id="phoneHelp" className={`tiny ${firstBad >= 0 ? 'field-error' : 'dim'}`}>{firstBad >= 0
               ? (dupes[firstBad] ? `Coordinator ${firstBad + 1} has the same number as another coordinator.` : `Coordinator ${firstBad + 1}: enter a 10-digit Indian mobile number starting with 6, 7, 8 or 9.`)
-              : count > 1 ? 'Teams are split evenly between the coordinators. Each team rebuilds and calls only its own coordinator’s number, so no phone line gets jammed.' : 'Only you see it. Teams find it by rebuilding it from the three QR cards.'}</span>
+              : count > 1 ? 'Teams are split evenly between the coordinators. Each team rebuilds and calls only its own coordinator’s number, so no phone line gets jammed.' : 'Only you see it. Teams find it by rebuilding it from the five QR cards.'}</span>
           </fieldset>
 
           <div className="create-row">
@@ -131,7 +131,7 @@ export default function HostHome() {
             </div>
             <figcaption className="tiny dim">The big screen shows the PIN once you create the event. Teams join on their phones{count > 1 ? `, and each one is given one of your ${count} coordinators to call` : ''}.</figcaption>
             <div className="sp-cards" aria-hidden="true">
-              {['A', 'B', 'C'].map((c) => <span key={c}><i />{c}</span>)}
+              {['ORBIT', 'PULSE', 'FLARE', 'DRIFT', 'EMBER', 'SPARK', 'RIFT'].map((c, i) => <span key={c} className={`f${i}`}><i />{c}</span>)}
             </div>
           </figure>
 

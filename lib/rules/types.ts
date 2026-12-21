@@ -22,6 +22,10 @@ export type Team = {
   hintDebt?: number;
   /** Which coordinator this team calls (index into Mission.coordinators). Missing on older events: 0. */
   coord?: number;
+  /** Bluff cards this team has already scanned (indexes into Mission.bluff). */
+  bluffs?: number[];
+  /** Why the team is locked: another team's Jam or a bluff card it scanned. */
+  lockKind?: 'jam' | 'bluff';
 };
 
 export type Riddle = { title: string; question: string; hint: string; answer: string };
@@ -105,7 +109,11 @@ export type Mission = {
   stage: Stage | null;
   stages: Stage[];           // finished stages, newest first
   riddles: Riddle[];         // the organiser's riddle set, used by riddle stages
-  qr: string[];              // three short tokens printed on the QR cards
+  qr: string[];              // tokens printed on the real QR cards, one per fragment
+  /** 'pairs': five 2-digit fragments plus bluff cards. Missing on older events: three fragments, no bluffs. */
+  layout?: 'pairs';
+  /** Tokens printed on the bluff cards. Scanning one locks the team for BLUFF_MS. */
+  bluff?: string[];
   winner: string | null;
   log: LogEntry[];
   awarded: boolean;          // abilities have been handed out at BLACKOUT

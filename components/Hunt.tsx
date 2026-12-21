@@ -1,12 +1,15 @@
 'use client';
-// The QR hunt: collect three fragments, put the digits in order, then call.
+// The QR hunt: collect the fragments (five 2-digit cards, or three on older events), dodge the bluff cards,
+// put the digits in order, then call.
 import { useCallback, useState } from 'react';
 import QrScanner from './QrScanner.tsx';
 
 type Clue = { index: number; name: string; hint: string; digits: string; revealed: boolean };
 type Rival = { id: string; name: string; jammed: boolean; ready: boolean };
 type Props = {
-  team: { abilities: { jam: number; shield: number; reveal: number }; shield: boolean; jammedFor: number; readyAt: number | null; clues: Clue[] };
+  team: { abilities: { jam: number; shield: number; reveal: number }; shield: boolean; jammedFor: number; readyAt: number | null; clues: Clue[]; lockKind?: 'jam' | 'bluff' };
+  /** Digits per fragment in number order, e.g. [2,2,2,2,2]. */
+  layout?: number[];
   phone: string | null;
   caller?: string | null; // which coordinator to ask for, when the event has several
   rivals: Rival[];
@@ -16,19 +19,18 @@ type Props = {
   closed: boolean;
   act: (action: string, body?: object) => Promise<string | false>;
 };
-const NAMES = ['card 1', 'card 2', 'card 3'];
 
-export default function Hunt({ team, phone, caller, rivals, practice, practiceTokens, jamLeft, closed, act }: Props) {
+export default function Hunt({ team, phone, caller, layout: lens = [3, 3, 4], rivals, practice, practiceTokens, jamLeft, closed, act }: Props) {
   const [scanning, setScanning] = useState(false);
-  const [parts, setParts] = useState(['', '', '']);
+  const total = lens.length;
+  const [parts, setParts] = useState<string[]>(() => lens.map(() => ''));
   const spread = (from: number, digits: string, el: HTMLInputElement) => {
-    const lens = [3, 3, 4];
     const next = [...parts];
     let rest = digits;
-    for (let n = from; n < 3 && rest; n++) { next[n] = rest.slice(0, lens[n]); rest = rest.slice(lens[n]); }
+    for (let n = from; n < total && rest; n++) { next[n] = rest.slice(0, lens[n]); rest = rest.slice(lens[n]); }
     setParts(next);
     const boxes = el.parentElement?.querySelectorAll('input');
-    const last = Math.min(2, from + next.slice(from).filter(Boolean).length - 1);
+    const last = Math.min(total - 1, from + next.slice(from).filter(Boolean).length - 1);
     (boxes?.[last] as HTMLInputElement | undefined)?.focus();
   };
   const [jamTarget, setJamTarget] = useState('');
@@ -43,29 +45,29 @@ export default function Hunt({ team, phone, caller, rivals, practice, practiceTo
     <section className="game hunt" aria-labelledby="huntTitle">
       <header className="game-head">
         <div>
-          <h2 id="huntTitle">{team.readyAt ? 'You have the number' : 'Find the three cards'}</h2>
-          <p className="dim">{team.readyAt ? 'Call it now and say your team name. The first correct call wins.' : 'Each QR card holds part of the coordinator’s number. Scan all three, then put the digits in order.'}</p>
+          <h2 id="huntTitle">{team.readyAt ? 'You have the number' : `Find the ${total === 5 ? 'five' : 'three'} cards`}</h2>
+          <p className="dim">{team.readyAt ? 'Call it now and say your team name. The first correct call wins.' : (total === 5 ? 'Five QR cards each hold two digits of the coordinator’s number. Watch out: some cards are bluffs that lock your scanner for 30 seconds. ' : 'Each QR card holds part of the coordinator’s number. ') + `Scan all ${total === 5 ? 'five' : 'three'}, then put the digits in order.`}</p>
         </div>
-        <span className="fragments-count"><b>{have}</b>/3</span>
+        <span className="fragments-count"><b>{have}</b>/{total}</span>
       </header>
 
       {jammed && (
         <div className="jam" role="alert">
           <div className="static" aria-hidden="true" />
-          <p className="display">JAMMED</p>
-          <p>Another team jammed your scanner and decoder. Back in <b className="num">{jamLeft}s</b>.</p>
+          <p className="display">{team.lockKind === 'bluff' ? 'BLUFFED' : 'JAMMED'}</p>
+          <p>{team.lockKind === 'bluff' ? 'That card was a bluff. Your scanner and decoder are locked.' : 'Another team jammed your scanner and decoder.'} Back in <b className="num">{jamLeft}s</b>.</p>
         </div>
       )}
 
       <ol className="fragments">
-        {[0, 1, 2].map((slot) => {
+        {lens.map((_, slot) => {
           // Shown in the order they were found, so the screen doesn't give the number's order away.
           const c = team.clues[slot];
           return (
             <li key={slot} className={c ? 'got' : ''}>
               <span className="frag-name">{c ? c.name : 'Not found'}</span>
               <span className="digits num" aria-label={c ? `${c.name}: ${c.digits.split('').join(' ')}` : 'Not found yet'}>
-                {(c ? c.digits : '???').split('').map((d, n) => <i key={n} style={{ animationDelay: `${n * 70}ms` }}>{d}</i>)}
+                {(c ? c.digits : '?'.repeat(lens[slot])).split('').map((d, n) => <i key={n} style={{ animationDelay: `${n * 70}ms` }}>{d}</i>)}
               </span>
               <span className="tiny dim">{c ? (c.revealed ? 'Revealed with your ability. ' : '') + c.hint : 'Scan a card to recover a fragment.'}</span>
             </li>
@@ -75,9 +77,9 @@ export default function Hunt({ team, phone, caller, rivals, practice, practiceTo
 
       {!team.readyAt && (
         <div className="row">
-          <button className="btn big" type="button" disabled={blocked || have === 3} onClick={() => setScanning(true)}>Scan a QR card</button>
+          <button className="btn big" type="button" disabled={blocked || have === total} onClick={() => setScanning(true)}>Scan a QR card</button>
           {practice && practiceTokens && (
-            <span className="row small">Practice:{practiceTokens.map((t, i) => <button key={t} type="button" className="btn ghost small" disabled={blocked} onClick={() => onToken(t)}>Scan {NAMES[i]}</button>)}</span>
+            <span className="row small">Practice:{practiceTokens.map((t, i) => <button key={t} type="button" className="btn ghost small" disabled={blocked} onClick={() => onToken(t)}>Scan card {i + 1}</button>)}</span>
           )}
         </div>
       )}
@@ -93,10 +95,10 @@ export default function Hunt({ team, phone, caller, rivals, practice, practiceTo
       ) : (
         <form className="decoder" onSubmit={(e) => { e.preventDefault(); act('decode', { number }); }}>
           <span className="field"><span>Put the fragments in order</span></span>
-          <div className="decoder-boxes">
-            {[3, 3, 4].map((len, i) => (
-              <input key={i} className="input num" inputMode="numeric" maxLength={len} placeholder={'•'.repeat(len)} aria-label={`Digits ${i + 1} of 3, ${len} digits`}
-                value={parts[i]} disabled={blocked || have < 3}
+          <div className="decoder-boxes" style={{ gridTemplateColumns: lens.map((l) => `${l}fr`).join(' ') }}>
+            {lens.map((len, i) => (
+              <input key={i} className="input num" inputMode="numeric" maxLength={len} placeholder={'•'.repeat(len)} aria-label={`Digits ${i + 1} of ${total}, ${len} digits`}
+                value={parts[i] ?? ''} disabled={blocked || have < total}
                 onPaste={(e) => {
                   // A whole number pasted into any box fills the boxes from there on (BO-13).
                   const digits = e.clipboardData.getData('text').replace(/\D/g, '');
@@ -112,7 +114,7 @@ export default function Hunt({ team, phone, caller, rivals, practice, practiceTo
                 }} />
             ))}
           </div>
-          <button className="btn wide" disabled={blocked || have < 3 || number.length !== 10}>{have < 3 ? `Find ${3 - have} more fragment${3 - have > 1 ? 's' : ''} first` : 'Verify the number'}</button>
+          <button className="btn wide" disabled={blocked || have < total || number.length !== 10}>{have < total ? `Find ${total - have} more fragment${total - have > 1 ? 's' : ''} first` : 'Verify the number'}</button>
         </form>
       )}
 
@@ -124,7 +126,7 @@ export default function Hunt({ team, phone, caller, rivals, practice, practiceTo
               <div className="ability">
                 <b>Reveal ×{team.abilities.reveal}</b>
                 <p className="tiny dim">Get the digits of a fragment you haven’t found.</p>
-                <button className="btn small" type="button" disabled={closed || have === 3} onClick={() => act('ability', { kind: 'reveal' })}>Use Reveal</button>
+                <button className="btn small" type="button" disabled={closed || have === total} onClick={() => act('ability', { kind: 'reveal' })}>Use Reveal</button>
               </div>
             )}
             {team.abilities.jam > 0 && (

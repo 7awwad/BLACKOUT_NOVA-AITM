@@ -2,6 +2,7 @@
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
+import { QR_STYLES, qrDataUrl, qrSvg } from '@/lib/qrArt.ts';
 import { api, ClientError, formatClock, hostedEvents, useCountdown, useLiveSync, useToasts } from '@/lib/client.ts';
 import type { hostView } from '@/lib/rules/mission.ts';
 import type { Riddle, StageKind } from '@/lib/rules/types.ts';
@@ -12,6 +13,8 @@ import '../../desk.css';
 import '../../game.css';
 
 type HostMission = ReturnType<typeof hostView>;
+// Finder colours for the printed cards: all dark enough for a phone camera.
+const CARD_ACCENTS = ['#0d141c', '#8c1d12', '#1f3a5f', '#0d141c', '#4a1f5f', '#8c1d12', '#1f3a5f'];
 const ordinal = (n: number) => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] ?? 'th');
 type Tab = 'run' | 'teams' | 'riddles' | 'cards' | 'log';
 const GAME_NAMES: Record<StageKind, string> = { riddles: 'Riddle & logic', sea: 'Sea Battle', rocket: 'Rocket Shootout', reaction: 'Reaction round' };
@@ -238,7 +241,7 @@ function Run({ m, act, busy, joinUrl, origin, cohost }: { m: HostMission; act: A
               {m.leaderboard.filter((r) => r.points > 0 && AWARDS[r.rank]).map((r) => <li key={r.id}><b>{r.name}</b><span className="dim">#{r.rank}, {AWARDS[r.rank]}</span></li>)}
               {!m.leaderboard.some((r) => r.points > 0 && AWARDS[r.rank]) && <li className="dim">No team has points, so nobody gets abilities.</li>}
             </ul>
-            <p className="small dim">Make sure the three QR cards are hidden before you press it.</p>
+            <p className="small dim">Make sure all the QR cards, bluffs included, are hidden before you press it.</p>
             <div className="row">
               <button className="btn alarm" disabled={busy} onClick={async () => { if (await act('blackout')) setConfirmBlackout(false); }}>Cut the power</button>
               <button className="btn ghost" data-autofocus onClick={() => setConfirmBlackout(false)}>Not yet</button>
@@ -458,7 +461,7 @@ function HuntDesk({ m, act, busy }: { m: HostMission; act: ActFn; busy: boolean 
               <tr key={t.id} className={m.winner === t.id ? 'win-row' : ''}>
                 <td data-label="Team"><b>{t.name}</b><span className="tiny dim block">#{r.rank}, {t.points} pts</span></td>
                 {many && <td data-label="Calls" className="nowrap">{list[t.coord]?.label}</td>}
-                <td data-label="Fragments"><span className="frag-dots">{[0, 1, 2].map((i) => <i key={i} className={i < t.clues.length ? 'on' : ''} />)}</span></td>
+                <td data-label="Fragments"><span className="frag-dots">{m.fragments.map((_, i) => <i key={i} className={i < t.clues.length ? 'on' : ''} />)}</span>{(t.bluffs?.length ?? 0) > 0 && <span className="tiny dim block">{t.bluffs!.length} bluff{t.bluffs!.length > 1 ? 's' : ''}</span>}</td>
                 <td className="ability-cell" data-label="Abilities">
                   {(['reveal', 'jam', 'shield'] as const).map((k) => (
                     <span key={k} className="ab">
@@ -575,29 +578,41 @@ function RiddleEditor({ m, act, busy }: { m: HostMission; act: ActFn; busy: bool
 }
 
 function Cards({ m, origin }: { m: HostMission; origin: string }) {
-  const [images, setImages] = useState<string[]>([]);
-  useEffect(() => {
-    if (!origin) return;
-    Promise.all(m.qr.map((token) => QRCode.toDataURL(`${origin}/play?pin=${m.pin}&clue=${token}`, { width: 520, margin: 2, errorCorrectionLevel: 'M' }))).then(setImages).catch(() => setImages([]));
-  }, [m.qr, m.pin, origin]);
+  // Every card gets its own QR style and card shape. Bluff cards get them too, so nothing on paper gives them away.
+  const images = useMemo(() => origin
+    ? m.cards.map((c, i) => qrDataUrl(qrSvg(`${origin}/play?pin=${m.pin}&clue=${c.token}`, QR_STYLES[i % QR_STYLES.length], CARD_ACCENTS[i % CARD_ACCENTS.length])))
+    : [], [m.cards, m.pin, origin]);
+  const real = m.cards.filter((c) => !c.bluff).length;
+  const bluffs = m.cards.length - real;
   return (
     <section className="stack">
       <div className="panel spread no-print">
         <div>
           <h2>QR cards</h2>
-          <p className="dim small">Print these three cards and hide them before you trigger BLACKOUT. Teams scan them inside the game. If a camera fails, they type the code under the QR.</p>
+          <p className="dim small">
+            {bluffs
+              ? `Print all ${m.cards.length} cards and hide them before you trigger BLACKOUT. ${real} cards each hold two digits of the number. The other ${bluffs} are bluffs: a team that scans one is locked out for 30 seconds. Only this screen shows which is which.`
+              : `Print these ${real} cards and hide them before you trigger BLACKOUT.`}
+            {' '}Teams scan them inside the game. If a camera fails, they type the code under the QR.
+          </p>
+          {bluffs > 0 && (
+            <ul className="card-key">
+              {m.cards.map((c) => <li key={c.token} className={c.bluff ? 'bluff' : ''}><b>{c.name}</b> {c.bluff ? 'bluff' : 'real'}</li>)}
+            </ul>
+          )}
         </div>
         <button className="btn" onClick={() => window.print()}>Print the cards</button>
       </div>
       <div className="qr-cards">
-        {m.qr.map((token, i) => (
-          <article key={token} className="qr-card">
+        {m.cards.map((c, i) => (
+          <article key={c.token} className={`qr-card frame-${i % QR_STYLES.length}`}>
             <p className="qr-brand">BLACKOUT</p>
-            <p className="qr-frag">{m.fragments[i].name}</p>
-            {images[i] ? <img src={images[i]} alt={`QR card ${m.fragments[i].name}`} /> : <div className="qr-blank" />}
+            <p className="qr-frag">{c.name}</p>
+            {images[i] ? <img src={images[i]} alt={`QR card ${c.name}`} /> : <div className="qr-blank" />}
             <p className="qr-help">Scan inside the BLACKOUT game, or type this code:</p>
-            <p className="qr-token">{token}</p>
+            <p className="qr-token">{c.token}</p>
             <p className="qr-event">{m.name}</p>
+            {c.bluff && <span className="tag alarm no-print bluff-flag">Bluff</span>}
           </article>
         ))}
       </div>

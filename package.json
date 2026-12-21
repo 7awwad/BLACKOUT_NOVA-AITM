@@ -9,7 +9,7 @@
     "start": "next start",
     "test": "node --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "python3 tests/e2e/regression.py && python3 tests/e2e/coordinators.py",
+    "test:e2e": "python3 tests/e2e/regression.py && python3 tests/e2e/coordinators.py && python3 tests/e2e/cards.py",
     "lint": "eslint ."
   },
   "engines": {

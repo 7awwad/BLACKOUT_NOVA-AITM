@@ -254,8 +254,10 @@ async def main():
         val = await code_box.input_value()
         check('BO-12', val == codes[0], f'{spaced!r} became {val!r}')
         await alpha.click('.scanner >> text=Recover'); await alpha.wait_for_timeout(2300)
-        for i in (2, 3):
-            await alpha.click(f'text=Scan card {i}'); await alpha.wait_for_timeout(2300)
+        # The practice buttons include the bluff cards, so press only the ones for real cards.
+        tokens = (await api(alpha, f'/api/play?m={mid}', None, {'x-team-token': ta}))[1]['practiceTokens']
+        for code in codes[1:]:
+            await alpha.click(f'text=Scan card {tokens.index(code) + 1}'); await alpha.wait_for_timeout(2300)
 
         hunt_contrast = await contrast(alpha)
 

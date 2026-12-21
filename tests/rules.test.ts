@@ -144,8 +144,10 @@ test('BLACKOUT hands out abilities by rank, ties share a rank, zero points earn 
   err(hostAction(m, 'blackout', {}, now), /already/);
 });
 
-test('hunt: scanning, jam blocks scanning, shields absorb a jam, reveal gives a fragment, then the call', () => {
+test('hunt (older three-card events): scanning, jam blocks scanning, shields absorb a jam, reveal gives a fragment, then the call', () => {
   const { m, teams, now } = setup(3);
+  // Events made before 22 December 2026 have three cards and no bluffs.
+  delete m.layout; delete m.bluff; m.qr = m.qr.slice(0, 3);
   ok(hostAction(m, 'start', {}, now));
   teams[0].points = 5; teams[1].points = 3; teams[2].points = 1;
   ok(hostAction(m, 'blackout', {}, now));
@@ -184,7 +186,7 @@ test('views never expose secrets', () => {
   const sv = JSON.stringify(screenView(m, now));
   assert.ok(!sv.includes(m.qr[0]) && !sv.includes(m.phone) && !sv.includes(teams[0].rejoin));
   const pv = JSON.stringify(playerView(m, teams[0], now));
-  assert.ok(!pv.includes(m.qr[0]) && !pv.includes(m.phone) && !pv.includes(teams[1].rejoin) && !pv.includes('tok'));
+  assert.ok(!pv.includes(m.qr[0]) && !pv.includes(m.bluff![0]) && !pv.includes(m.phone) && !pv.includes(teams[1].rejoin) && !pv.includes('tok'));
   assert.equal(FRAGMENTS.length, 3);
 });
 

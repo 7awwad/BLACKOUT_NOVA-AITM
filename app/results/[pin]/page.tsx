@@ -54,7 +54,7 @@ export default function ResultsPage({ params }: { params: Promise<{ pin: string 
               return (
                 <li key={row.id} className={row.name === r.winner ? 'me' : ''}>
                   <span className="rank">{row.rank}</span>
-                  <span className="who">{row.name}<span className="tiny dim block">{t ? `${t.fragments}/3 fragments${t.ready ? ', had the number' : ''}` : ''}</span></span>
+                  <span className="who">{row.name}<span className="tiny dim block">{t ? `${t.fragments}/${r.totalFragments ?? 3} fragments${t.ready ? ', had the number' : ''}` : ''}</span></span>
                   <span className="pts">{row.points}<small>pts</small></span>
                 </li>
               );

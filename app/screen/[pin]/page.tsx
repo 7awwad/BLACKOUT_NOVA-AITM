@@ -101,11 +101,11 @@ export default function ScreenPage({ params }: { params: Promise<{ pin: string }
           {(s.phase === 'hunt' || (s.phase === 'ended' && !s.winner)) && (
             <div className="screen-game">
               <p className="display screen-title alarm-text">{s.phase === 'hunt' ? 'BLACKOUT' : 'Round over'}</p>
-              {s.phase === 'hunt' && <p className="screen-kicker">Three QR cards are hidden around the venue. Find them, rebuild the number, make the call.</p>}
+              {s.phase === 'hunt' && <p className="screen-kicker">{s.totalFragments === 5 ? 'Five QR cards and two bluffs are hidden around the venue. Find the real ones, rebuild the number, make the call.' : 'Three QR cards are hidden around the venue. Find them, rebuild the number, make the call.'}</p>}
               <ul className="screen-hunt">{s.hunt.map((t) => (
                 <li key={t.name} className={t.ready ? 'ready' : ''}>
                   <b>{t.name}</b>
-                  <span className="frag-dots big">{[0, 1, 2].map((i) => <i key={i} className={i < t.fragments ? 'on' : ''} />)}</span>
+                  <span className="frag-dots big">{Array.from({ length: s.totalFragments ?? 3 }, (_, i) => <i key={i} className={i < t.fragments ? 'on' : ''} />)}</span>
                   <span className="tags">{t.ready && <span className="tag signal">Has the number</span>}{t.jammed && <span className="tag alarm">Jammed</span>}{t.shield && <span className="tag">Shield</span>}</span>
                 </li>
               ))}</ul>

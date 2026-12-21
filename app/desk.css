@@ -31,8 +31,12 @@
 .sp-name { margin: 6px 0 0; font: 900 clamp(2rem, 4.2vw, 2.9rem)/0.95 var(--display); overflow-wrap: anywhere; }
 .sp-pin { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .sp-pin span { aspect-ratio: 3 / 4; border: 2px dashed #3a4c60; border-radius: var(--r-sm); }
-.sp-cards { display: flex; gap: 10px; border-top: 1px solid var(--rule); padding-top: 14px; }
-.sp-cards span { flex: 1; display: flex; align-items: center; gap: 8px; background: #f4efe2; color: #0d141c; border-radius: var(--r-sm); padding: 8px 10px; font: 900 1.1rem/1 var(--display); }
+.sp-cards { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--rule); padding-top: 14px; }
+.sp-cards span { flex: 1 1 22%; display: flex; align-items: center; gap: 6px; background: #f4efe2; color: #0d141c; border-radius: var(--r-sm); padding: 7px 8px; font: 900 0.95rem/1 var(--display); letter-spacing: 0.04em; }
+.sp-cards span.f1 { border-radius: 14px; }
+.sp-cards span.f2 { border-radius: 0; clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px); }
+.sp-cards span.f3 { box-shadow: inset 0 0 0 2px #1f3a5f; }
+.sp-cards span.f5 { box-shadow: inset 0 0 0 2px #8c1d12; }
 .sp-cards i { width: 22px; height: 22px; background: repeating-conic-gradient(#0d141c 0 25%, transparent 0 50%) 0 0 / 7px 7px; border-radius: 2px; }
 .event-list .tag { margin-left: 8px; font: 600 0.72rem/1 var(--text); color: var(--signal); border: 1px solid var(--signal); border-radius: 999px; padding: 3px 7px; vertical-align: 2px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -115,7 +119,26 @@
 .link-row .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .qr-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.qr-card { background: #f4efe2; color: #0d141c; border-radius: var(--r-md); padding: 22px; display: grid; justify-items: center; gap: 6px; text-align: center; break-inside: avoid; }
+.qr-card { position: relative; background: #f4efe2; color: #0d141c; border-radius: var(--r-md); padding: 22px; display: grid; justify-items: center; gap: 6px; text-align: center; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.qr-card img { background: #fff; }
+/* Seven card shapes, one per printed card. The QR keeps a white square and quiet zone in every one. */
+.qr-card.frame-1 { border-radius: 44px; }
+.qr-card.frame-1 img { border-radius: 24px; }
+.qr-card.frame-2 { border-radius: 0; clip-path: polygon(26px 0, calc(100% - 26px) 0, 100% 26px, 100% calc(100% - 26px), calc(100% - 26px) 100%, 26px 100%, 0 calc(100% - 26px), 0 26px); }
+.qr-card.frame-3 { border: 7px double #1f3a5f; }
+.qr-card.frame-4 { padding-top: 0; overflow: hidden; }
+.qr-card.frame-4 .qr-brand { width: calc(100% + 44px); background: #0d141c; color: #f4efe2; padding: 14px 0; margin-bottom: 8px; }
+.qr-card.frame-5 { border: 3px dashed #8c1d12; border-radius: 6px; }
+.qr-card.frame-6 { border-radius: 4px; border: 7px dotted #1f3a5f; }
+.qr-card.frame-6 .qr-frag { color: #1f3a5f; }
+.qr-card.frame-1 .qr-frag, .qr-card.frame-5 .qr-frag { color: #8c1d12; }
+.qr-card.frame-3 .qr-frag { color: #1f3a5f; }
+.qr-card.frame-4 .qr-frag { color: #4a1f5f; }
+.bluff-flag.tag { position: absolute; top: 12px; right: 12px; background: #a3241a; border-color: #a3241a; color: #fff; }
+.card-key { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.card-key li { font-size: 0.85rem; border: 1px solid var(--rule); border-radius: 999px; padding: 3px 10px; color: var(--dim); }
+.card-key li b { color: var(--paper); font-weight: 700; }
+.card-key li.bluff { border-color: var(--alarm, #d63a2f); color: var(--alarm, #d63a2f); }
 .qr-card img, .qr-blank { width: 100%; max-width: 260px; aspect-ratio: 1; }
 .qr-brand { font: 900 1.5rem/1 var(--display); letter-spacing: 0.14em; }
 .qr-frag { font: 900 3rem/1 var(--display); letter-spacing: 0.08em; color: #b3261c; }
@@ -141,8 +164,8 @@
   .desk-bar, .desk-links { display: none !important; }
   .desk-main { padding: 0; }
   .qr-cards { grid-template-columns: 1fr; gap: 0; }
-  .qr-card { page-break-after: always; border-radius: 0; min-height: 95vh; align-content: center; }
-  .qr-card img { max-width: 70%; }
+  .qr-card { page-break-after: always; width: 16cm; min-height: 23cm; margin: 1.5cm auto 0; align-content: center; }
+  .qr-card img { max-width: 75%; }
 }
 
 .cohost-bar { margin: 0; padding: 6px 0; text-align: center; font-size: 0.85rem; background: var(--signal-glow); color: var(--signal); }

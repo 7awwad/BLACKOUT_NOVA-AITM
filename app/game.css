@@ -96,7 +96,7 @@ input[type=range] { accent-color: var(--sodium); width: 100%; height: 28px; }
 /* ---------- hunt ---------- */
 .fragments-count { font: 900 3.2rem/1 var(--display); color: var(--faint); }
 .fragments-count b { color: var(--sodium); }
-.fragments { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fragments { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .fragments li { background: var(--panel); border: 1px dashed var(--rule); border-radius: var(--r-md); padding: 14px; display: grid; gap: 8px; align-content: start; }
 .fragments li.got { border-style: solid; border-color: var(--sodium); background: linear-gradient(180deg, var(--sodium-glow), transparent 70%), var(--panel); }
 .frag-name { font: 800 1.1rem/1 var(--display); letter-spacing: 0.08em; color: var(--dim); }

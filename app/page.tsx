@@ -19,7 +19,7 @@ export default function Home() {
         <section className="wrap hero">
           <div className="hero-copy">
             <h1>Lights out.<br />First call wins.</h1>
-            <p className="lede">A live team game for your college event. Teams battle through mini games, then the power cuts. Hunt three QR cards across campus, rebuild a phone number, and be the first to call it.</p>
+            <p className="lede">A live team game for your college event. Teams battle through mini games, then the power cuts. Hunt five QR cards across campus, dodge the bluffs, rebuild a phone number, and be the first to call it.</p>
             <JoinBox />
           </div>
           <City />
@@ -42,7 +42,7 @@ export default function Home() {
             </li>
             <li>
               <h3>Hunt and call</h3>
-              <p>Scan the three hidden QR cards, put the digits in order, and call the coordinator. The first correct call wins.</p>
+              <p>Five hidden QR cards hold two digits each, and two bluff cards lock your scanner for 30 seconds. Put the digits in order and call the coordinator. The first correct call wins.</p>
             </li>
           </ol>
         </section>
